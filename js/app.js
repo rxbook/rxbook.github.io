@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v30';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v31';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -327,9 +327,10 @@ function drawBill() {
   const names = DB.D.parties.map(p => p.name).sort();
   let notes = '';
   if (BE.fromAI) {
-    const fixed = BE.lines.filter(l => l.autofix).length;
+    const qfix = BE.lines.filter(l => l.autofix === 'qty').length, gfix = BE.lines.filter(l => l.autofix === 'gst').length;
     notes += `<div class="note">✨ Read by the AI and checked against the bill. Each line shows <b>✓</b> when its Rate × Qty matches the printed amount, or <b>⚠</b> when it doesn't — fix the ⚠ lines against the image on the right, then press <b>Save bill</b>.</div>`;
-    if (fixed) notes += `<div class="note ok">✓ Adjusted the GST slab on ${fixed} line(s) so they tally with the printed amount.</div>`;
+    if (qfix) notes += `<div class="note ok">✓ Corrected the <b>Quantity</b> on ${qfix} line(s) that was read with a wrong decimal (e.g. 50 → 5) so it matches the printed amount. Please confirm against the bill.</div>`;
+    if (gfix) notes += `<div class="note ok">✓ Adjusted the GST slab on ${gfix} line(s) so they tally with the printed amount.</div>`;
   }
   if (BE.distMatch && BE.distMatch.guess) notes += `<div class="note warn">Distributor matched by a similar name: bill says “${esc(BE.distRaw)}”. Check it is right.</div>`;
   if (BE.newParty && !DB.D.parties.some(p => DB.normKey(p.name) === DB.normKey(BE.distributor))) notes += `<div class="note warn">“${esc(BE.distributor)}” is a new distributor. It will be added to Party Details when you save${BE.newParty.gstin ? ' (GSTIN ' + esc(BE.newParty.gstin) + ')' : ''}.</div>`;
@@ -385,8 +386,14 @@ function verifyLine(l) {
   if (!(amt > 0) || !(q > 0) || !(rate > 0)) return { st: 'na' };
   const computed = DB.r2x(q * rate * f);
   if (Math.abs(computed - amt) <= Math.max(1, amt * 0.015)) return { st: 'ok', amt };
-  const denom = q * f;
-  return { st: 'off', amt, computed, needRate: denom > 0 ? DB.r2(amt / denom) : 0 };
+  // Which cell is wrong? A clean x10/x100 off usually means a Quantity decimal was misread (5.0 -> 50).
+  let fix = null;
+  for (const k of [0.1, 0.01, 10, 100]) {
+    const q2 = DB.r2(q * k);
+    if (q2 >= 0.1 && Math.abs(q2 * rate * f - amt) <= Math.max(1, amt * 0.015)) { fix = { field: 'qty', val: q2 }; break; }
+  }
+  if (!fix && q * f > 0) fix = { field: 'rate', val: DB.r2(amt / (q * f)) };
+  return { st: 'off', amt, computed, fix };
 }
 function vBadge(l) {
   const st = (l.item ? verifyLine(l) : { st: 'na' }).st;
@@ -398,8 +405,11 @@ function lineIssues(l) {
   if (l.suggest && l.suggest !== l.item) out.push(`Stock has “${esc(l.suggest)}”. <button data-sug="1">Use that name</button>`);
   const vf = verifyLine(l);
   if (vf.st === 'off') {
-    let m = `Line math = ${money(vf.computed)} but the bill prints <b>${money(vf.amt)}</b> (kept at the printed amount). Check the <b>Rate</b> or <b>Qty</b> cell against the image.`;
-    if (vf.needRate > 0 && Math.abs(vf.needRate - N(l.rate)) > 0.01) m += ` If the bill shows Rate <b>₹${vf.needRate.toFixed(2)}</b>: <button data-setrate="${vf.needRate}">Set Rate ₹${vf.needRate.toFixed(2)}</button>`;
+    let m = `Line math = ${money(vf.computed)} but the bill prints <b>${money(vf.amt)}</b> (kept at the printed amount).`;
+    const fx = vf.fix;
+    if (fx && fx.field === 'qty' && Math.abs(fx.val - N(l.qty)) > 0.001) m += ` Looks like the <b>Quantity</b> was read with a wrong decimal — on the bill it should be <b>${qty0(fx.val)}</b>: <button data-setqty="${fx.val}">Set Qty ${qty0(fx.val)}</button>`;
+    else if (fx && fx.field === 'rate' && Math.abs(fx.val - N(l.rate)) > 0.01) m += ` Check the <b>Rate</b> or <b>Qty</b> cell. If the bill shows Rate <b>₹${fx.val.toFixed(2)}</b>: <button data-setrate="${fx.val}">Set Rate ₹${fx.val.toFixed(2)}</button>`;
+    else m += ` Check the <b>Rate</b> or <b>Qty</b> cell against the image.`;
     out.push(m);
   }
   if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP — check these cells.');
@@ -462,6 +472,7 @@ function updateRow(i, typing) {
 function wireHints() {
   $('beBody').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.item = l.suggest; delete l.suggest; autoFill(l); updateRow(i); drawTotals(); saveDraft(); });
   $('beBody').querySelectorAll('[data-setrate]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.rate = +b.dataset.setrate; l.net = DB.calcNet(l); updateRow(i); drawTotals(); saveDraft(); });
+  $('beBody').querySelectorAll('[data-setqty]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.qty = +b.dataset.setqty; l.net = DB.calcNet(l); updateRow(i); drawTotals(); saveDraft(); });
 }
 /* fills Mfg, HSN, CGST, SGST, MRP from an older bill of the same item (only empty cells), like the Excel sheet */
 function autoFill(l) {

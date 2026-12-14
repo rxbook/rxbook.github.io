@@ -55,7 +55,9 @@ Rules:
    • rate = the purchase/PTR/Rate column (what the pharmacy pays per pack, BEFORE discount and GST). It is lower than MRP.
    • amount = the last column (the line's net value as printed). Copy it exactly; do NOT recompute it.
 - Do NOT make amount equal qty×rate by changing rate or mrp. If your numbers don't multiply out, re-read the digits — keep what is actually printed, even if it doesn't tally.
-- qty is the charged quantity; free (scheme, bonus, F.Qty, "+1" in "10+1") is separate. Read qty carefully (a small whole number).
+- qty is the charged quantity; free (scheme, bonus, F.Qty, "+1" in "10+1") is separate.
+- QUANTITY — read it digit by digit and keep the decimal point EXACTLY. "5.0", "5.00" and "5" all mean 5 (NOT 50 or 500). "1.0" is 1. Never add or drop a trailing zero: a decimal point before a 0 does not make the number ten times bigger.
+- CROSS-CHECK every line: qty x rate x (1 - disc%/100) x (1 + gst%/100) should be close to the printed amount. If your qty makes this about 10 or 100 times the printed amount, you misread a decimal — re-read the quantity (e.g. it is 5, not 50). Only correct the quantity this way; do not change rate or mrp to force a match.
 - GST: give gst_percent as the TOTAL rate on this line (0, 5, 12, 18 or 28). If the bill shows CGST% and SGST% separately, add them (6+6=12).
 - Expiry: always give M/YY (e.g. "03/27" -> "3/27", "MAR-2027" -> "3/27").
 - Ignore subtotal, tax summary, round-off and total rows: they are not items.
@@ -163,15 +165,24 @@ function gstSlab(g) {
    - if only the GST slab is off and fixing it (rate/qty/disc unchanged) makes it tally, correct the slab.
    The review still flags a line whose Rate×Qty doesn't tally, so the user can check that cell. */
 function autoCorrectLine(l) {
-  const q = DB.num(l.qty), rate = DB.num(l.rate), disc = DB.num(l.disc), amt = DB.num(l.billAmount);
-  const computed = DB.calcNet(l);
+  let q = DB.num(l.qty); const rate = DB.num(l.rate), disc = DB.num(l.disc), amt = DB.num(l.billAmount);
   if (amt > 0 && q > 0 && rate > 0) {
-    const base = q * rate * (1 - disc / 100), tol = Math.max(0.5, amt * 0.005);
-    if (Math.abs(computed - amt) > tol) {                     // a clear GST misread? fix only the slab
-      for (const g of [0, 5, 12, 18, 28]) { if (Math.abs(base * (1 + g / 100) - amt) <= tol) { const h = DB.r2(g / 2); l.cgst = h; l.sgst = h; l.autofix = true; break; } }
+    const f = (1 - disc / 100) * (1 + (DB.num(l.cgst) + DB.num(l.sgst)) / 100), tol = Math.max(0.5, amt * 0.01);
+    // QUANTITY decimal misread (e.g. 5.0 read as 50): if the quantity is off by a clean x10/x100
+    // and shifting it back makes the line tally with the PRINTED amount, correct the quantity.
+    if (Math.abs(q * rate * f - amt) > tol) {
+      for (const k of [0.1, 0.01, 10, 100]) {
+        const q2 = DB.r2(q * k);
+        if (q2 >= 0.1 && Math.abs(q2 * rate * f - amt) <= tol) { l.qty = q = q2; l.autofix = 'qty'; break; }
+      }
+    }
+    // a clear GST-slab misread (rate/qty now trusted): fix only the slab so it tallies
+    const base = q * rate * (1 - disc / 100);
+    if (Math.abs(q * rate * f - amt) > tol) {
+      for (const g of [0, 5, 12, 18, 28]) { if (Math.abs(base * (1 + g / 100) - amt) <= tol) { const h = DB.r2(g / 2); l.cgst = h; l.sgst = h; l.autofix = l.autofix || 'gst'; break; } }
     }
   }
-  l.net = amt > 0 ? DB.r2x(amt) : computed;                    // trust the printed amount; never change rate/MRP
+  l.net = amt > 0 ? DB.r2x(amt) : DB.calcNet(l);               // trust the printed amount; never change rate/MRP
 }
 
 
