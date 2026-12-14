@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v31';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v32';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1128,6 +1128,7 @@ function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.do
   try {
     applyTheme();
     try { const gm = DB.getSetting('geminiModel', ''); if (gm && AI.GEMINI_RETIRED && AI.GEMINI_RETIRED.includes(gm)) await DB.setSetting('geminiModel', AI.GEMINI_DEFAULT_MODEL); } catch (e) {}
+    try { if (DB.getSetting('geminiModel', '') === 'gemini-3.5-flash-lite') await DB.setSetting('geminiModel', AI.GEMINI_DEFAULT_MODEL); } catch (e) {}   // move off the weakest model (reads bills poorly)
     try { const stuck = DB.D.inbox.filter(x => x.status === 'reading'); if (stuck.length) { stuck.forEach(x => { x.status = 'new'; x.error = ''; }); await DB.putMany('inbox', stuck); } } catch (e) {}
     if (typeof License !== 'undefined') await License.licenseStart();
     render();

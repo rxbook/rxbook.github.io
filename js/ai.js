@@ -1,7 +1,7 @@
 /* Bill reading with Google Gemini (free tier) + bill images from a Google Drive folder. */
 'use strict';
 
-const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash';
 /* try the stronger model first (reads dense bill tables better), then the lite one */
 const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 /* models Google has retired — if one is saved, fall back to the current default */
