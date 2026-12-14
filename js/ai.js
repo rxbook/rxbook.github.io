@@ -259,7 +259,7 @@ async function driveFile(id) {
 
 
 /* ---------- other AI providers (for the Compare screen / paid use) ---------- */
-const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+const CLAUDE_DEFAULT_MODEL = 'claude-haiku-5-5';
 const OPENAI_DEFAULT_MODEL = 'gpt-4o';
 const FIELD_SPEC = `Return ONLY a JSON object with this shape (no markdown):
 {"distributor":"seller/distributor name at the top (not the buyer pharmacy)","distributor_gstin":"","invoice_no":"","invoice_date":"DD-MM-YYYY","bill_total":0,
@@ -306,12 +306,24 @@ async function readOpenAI(blobs) {
 async function readBillWith(provider, blobs) {
   if (provider === 'claude') return readClaude(blobs);
   if (provider === 'openai') return readOpenAI(blobs);
-  return readBill(blobs);     // gemini (default)
+  return readBill(blobs);     // gemini
 }
+/* Which reader to use for uploads/scans: the one the shop chose, else Claude when a key is
+   present (most accurate), else OpenAI, else Gemini (free). */
+function activeProvider() {
+  const saved = DB.getSetting('aiProvider', '');
+  const has = { gemini: DB.getSetting('geminiKey', ''), claude: DB.getSetting('claudeKey', ''), openai: DB.getSetting('openaiKey', '') };
+  if (saved && has[saved]) return saved;
+  if (has.claude) return 'claude';
+  if (has.openai) return 'openai';
+  return 'gemini';
+}
+function readAuto(blobs) { return readBillWith(activeProvider(), blobs); }
+function anyAIKey() { return !!(DB.getSetting('claudeKey', '') || DB.getSetting('openaiKey', '') || DB.getSetting('geminiKey', '')); }
 const PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', keySetting: 'geminiKey', modelSetting: 'geminiModel', def: GEMINI_DEFAULT_MODEL, free: true },
   { id: 'claude', name: 'Anthropic Claude', keySetting: 'claudeKey', modelSetting: 'claudeModel', def: CLAUDE_DEFAULT_MODEL },
   { id: 'openai', name: 'OpenAI GPT', keySetting: 'openaiKey', modelSetting: 'openaiModel', def: OPENAI_DEFAULT_MODEL },
 ];
 
-window.AI = { readBill, readBillWith, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };
+window.AI = { readBill, readBillWith, readAuto, activeProvider, anyAIKey, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };

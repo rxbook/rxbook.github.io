@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v32';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v33';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -144,14 +144,16 @@ PAGES.dashboard = () => {
 
 /* ================= SCAN BILLS (inbox) ================= */
 let READING = false;
+/* name of the reader the shop is actually using (Claude / Gemini / OpenAI) */
+function aiName() { const p = AI.PROVIDERS.find(p => p.id === AI.activeProvider()); return p ? p.name : 'the AI'; }
 PAGES.scan = () => {
   setTop('Scan bills', `<button class="btn" id="readAll">✨ <span class="lbl">Read all new</span></button>`);
-  const hasKey = !!DB.getSetting('geminiKey'), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
+  const hasKey = AI.anyAIKey(), prov = AI.activeProvider(), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
   const q = DB.D.inbox.slice().sort((a, b) => (b.added || 0) - (a.added || 0));
   const st = x => ({ new: '<span class="pill">New</span>', reading: '<span class="pill info"><span class="spin"></span> Reading…</span>', ready: '<span class="pill ok">Ready to check</span>',
     saved: '<span class="pill">Saved</span>', error: '<span class="pill bad">Error</span>', skipped: '<span class="pill">Skipped</span>' }[x.status] || '');
   $('page').innerHTML = `
-    ${hasKey ? '' : `<div class="note warn">Add your free Gemini API key in <a href="#/settings">Settings</a> so bills can be read automatically. You can still add images now.</div>`}
+    ${hasKey ? '' : `<div class="note warn">Add a Claude (most accurate) or free Gemini API key in <a href="#/settings">Settings</a> so bills can be read automatically. You can still add images now.</div>`}
     <div class="sources">
       <div class="src" id="sDrive"><div class="big">🗂️</div><b>Google Drive folder</b><span class="muted small">${hasDrive ? 'Check the bills folder for new images' : 'Connect a folder in Settings'}</span></div>
       <div class="src" id="sUp"><div class="big">⬆</div><b>Upload images / PDF</b><span class="muted small">One file per bill, or pages of one bill</span></div>
@@ -168,7 +170,7 @@ PAGES.scan = () => {
           ${['new', 'error'].includes(x.status) ? `<button class="btn sm" data-act="read">✨ Read</button><button class="btn sm" data-act="manual">Type it</button>` : ''}
           <button class="btn sm" data-act="menu" title="More">⋯</button></div></div>`).join('') : '<div class="empty">No bills yet. Add bill photos from Google Drive, upload them, or take a photo.</div>'}
     </div>
-    <p class="muted small">Gemini free tier: each bill is one request. If it says the limit is reached, wait a minute. Nothing is saved to stock until you press <b>Save bill</b>.</p>`;
+    <p class="muted small">Reading with <b>${esc(aiName())}</b>. Each bill is one request. Nothing is saved to stock until you press <b>Save bill</b>.${prov === 'gemini' ? ' On the Gemini free tier, if it says the limit is reached, wait a minute.' : ''}</p>`;
   document.querySelectorAll('[data-thumb]').forEach(async el => { const id = el.dataset.thumb; if (!id) return; const im = await DB.getImage(id); if (im && /^image\//.test(im.blob.type)) el.outerHTML = `<img class="thumb" src="${URL.createObjectURL(im.blob)}" alt="">`; });
   $('sDrive').onclick = () => hasDrive ? checkDrive(true) : go('settings', { s: 'drive' });
   $('sUp').onclick = () => addUploads(false);
@@ -192,8 +194,8 @@ async function scanBillNow() {
   const img = await DB.putImage(id, blob, blob.name || 'Bill photo');
   const entry = { fileId: id, name: blob.name || 'Bill photo', source: 'upload', mime: blob.type || 'image/jpeg', imageId: img, pages: [img], status: 'new', added: Date.now() };
   await DB.putMany('inbox', [entry]);
-  if (!DB.getSetting('geminiKey')) { toast('Photo saved. Add your free Gemini key in Settings to read bills.', 5000); return go('settings'); }
-  modal('<h3><span class="spin"></span> Reading the bill…</h3><p class="muted small">Gemini is reading every line and matching the distributor. This takes a few seconds.</p>');
+  if (!AI.anyAIKey()) { toast('Photo saved. Add a Claude or free Gemini key in Settings to read bills.', 5000); return go('settings'); }
+  modal('<h3><span class="spin"></span> Reading the bill…</h3><p class="muted small">' + esc(aiName()) + ' is reading every line and matching the distributor. This takes a few seconds.</p>');
   let r; try { r = await readOne(entry); } catch (e) { r = { status: 'error', error: e.message }; }
   closeModal();
   if (r && r.status === 'ready') return go('bill', { inbox: id });      // review → Save files it under the distributor
@@ -215,7 +217,7 @@ async function addUploads(camera) {
   }
   await DB.putMany('inbox', rows);
   render();
-  if (DB.getSetting('geminiKey') && await ask('Read now?', 'Read ' + rows.length + ' bill' + (rows.length > 1 ? 's' : '') + ' with Gemini now?', 'Read now')) readAllNew();
+  if (AI.anyAIKey() && await ask('Read now?', 'Read ' + rows.length + ' bill' + (rows.length > 1 ? 's' : '') + ' with ' + aiName() + ' now?', 'Read now')) readAllNew();
 }
 async function checkDrive(interactive) {
   try {
@@ -224,7 +226,7 @@ async function checkDrive(interactive) {
     const known = new Set(DB.D.inbox.map(x => x.fileId));
     const fresh = files.filter(f => !known.has(f.id)).map(f => ({ fileId: f.id, name: f.name, source: 'drive', mime: f.mimeType, status: 'new', added: Date.parse(f.createdTime) || Date.now() }));
     if (fresh.length) { await DB.putMany('inbox', fresh); toast(fresh.length + ' new bill' + (fresh.length > 1 ? 's' : '') + ' found in Drive'); render();
-      if (DB.getSetting('autoRead') && DB.getSetting('geminiKey')) readAllNew(); }
+      if (DB.getSetting('autoRead') && AI.anyAIKey()) readAllNew(); }
     else if (interactive) toast('No new bills in the Drive folder');
   } catch (e) { if (interactive) toast(e.message, 5000); }
 }
@@ -243,7 +245,7 @@ async function blobsFor(x) {
 async function readOne(x) {
   x.status = 'reading'; x.error = ''; await DB.putMany('inbox', [x]); if (route().page === 'scan') render();
   try {
-    x.result = await AI.readBill(await blobsFor(x));
+    x.result = await AI.readAuto(await blobsFor(x));
     x.status = x.result.lines.length ? 'ready' : 'error';
     if (!x.result.lines.length) x.error = 'No medicine lines found. Try a clearer photo, or type it.';
   } catch (e) { x.status = 'error'; x.error = e.message; }
@@ -253,7 +255,7 @@ async function readOne(x) {
 }
 async function readAllNew() {
   if (READING) return toast('Already reading…');
-  if (!DB.getSetting('geminiKey')) { toast('Add your Gemini key in Settings first'); return go('settings'); }
+  if (!AI.anyAIKey()) { toast('Add a Claude or Gemini key in Settings first'); return go('settings'); }
   const list = DB.D.inbox.filter(x => x.status === 'new' || x.status === 'error');
   if (!list.length) return toast('No new bills to read');
   READING = true;
@@ -268,7 +270,7 @@ async function readAllNew() {
 }
 async function queueAction(id, act) {
   const x = DB.D.inbox.find(i => i.fileId === id); if (!x) return;
-  if (act === 'read') { if (!DB.getSetting('geminiKey')) { toast('Add your Gemini key in Settings first'); return go('settings'); } return readOne(x); }
+  if (act === 'read') { if (!AI.anyAIKey()) { toast('Add a Claude or Gemini key in Settings first'); return go('settings'); } return readOne(x); }
   if (act === 'review' || act === 'manual') { try { if (act === 'manual') await blobsFor(x); } catch (e) { return toast(e.message); } return go('bill', { inbox: id }); }
   if (act === 'menu') {
     modal(`<h3>${esc(x.name)} <button class="btn sm x" onclick="closeModal()">✕</button></h3><div class="row-flex">
@@ -892,24 +894,43 @@ PAGES.settings = q => {
       <label class="l">App password (locks the app on this device each time it opens)</label>
       <div class="row-flex">${License.hasPassword() ? '<span class="pill ok">Password is on</span><button class="btn" id="sPwChange">Change</button><button class="btn bad" id="sPwOff">Remove</button>' : '<button class="btn pri" id="sPwSet">Set a password</button>'}</div>
       <p class="muted small" style="margin-top:8px">The password locks the screen so no one else can open the app or see the data on this device. It does not hide the program code itself.</p></div></div>
-  <div class="card" id="sec-ai"><h2>✨ Automatic bill reading (Google Gemini, free)</h2>
+  <div class="card" id="sec-ai"><h2>✨ Automatic bill reading</h2>
+    <p class="small" style="margin-top:0">Choose which AI reads your bills. <b>Claude</b> is the most accurate (recommended); <b>Gemini</b> is free but misreads dense bills more often.</p>
+    <div class="fields" style="margin-top:10px"><div style="grid-column:1/-1"><label class="l">Reader</label>
+      <select class="f" id="sProvider">
+        <option value="">Automatic (use Claude if its key is set, else Gemini)</option>
+        <option value="claude">Claude — most accurate (recommended)</option>
+        <option value="gemini">Google Gemini — free</option>
+        <option value="openai">OpenAI GPT</option>
+      </select></div></div>
+    <p class="muted small" id="sProvNow" style="margin-top:8px"></p></div>
+
+  <div class="card"><h2>🟢 Claude (Anthropic) — recommended, most accurate</h2>
+    <ol class="steps small"><li>Open <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> and sign in (this is the <b>API Console</b>, separate from a Claude Pro subscription — Pro does <b>not</b> include API access).</li>
+      <li><b>Billing</b> → add a card and a little credit (pay-per-use; reading one bill costs roughly ₹0.15 on the Haiku model below).</li>
+      <li><b>API keys → Create key</b>, copy it, paste below, press <b>Save</b>, then <b>Test</b>.</li></ol>
+    <div class="fields" style="margin-top:10px">
+      <div><label class="l">Claude API key</label><input class="f" id="sClaudeKey" type="password" value="${g('claudeKey')}" autocomplete="off" placeholder="sk-ant-..."></div>
+      <div><label class="l">Claude model</label><input class="f" id="sClaudeModel" value="${g('claudeModel') || AI.CLAUDE_DEFAULT_MODEL}"></div></div>
+    <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sClaudeSave">Save</button><button class="btn" id="sClaudeTest">Test</button><span id="sClaudeMsg" class="small"></span></div>
+    <p class="muted small">Default model <b>${esc(AI.CLAUDE_DEFAULT_MODEL)}</b> (fast and cheap). For the hardest scans you can type <b>claude-sonnet-5-5</b> instead (more accurate, a few ₹ per bill). The key is kept only on this device.</p></div>
+
+  <div class="card" id="sec-gemini"><h2>🔵 Google Gemini — free option</h2>
     <ol class="steps small"><li>Open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com/app/apikey</a> and sign in with your Google account.</li>
       <li>Press <b>Create API key</b> and copy it.</li><li>Paste it below and press <b>Save</b>, then <b>Test</b>.</li></ol>
     <div class="fields" style="margin-top:10px"><div><label class="l">Gemini API key</label><input class="f" id="sKey" type="password" value="${g('geminiKey')}" autocomplete="off" placeholder="AIza..."></div>
       <div><label class="l">Model</label><input class="f" id="sModel" value="${g('geminiModel') || AI.GEMINI_DEFAULT_MODEL}"></div></div>
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sKeySave">Save</button><button class="btn" id="sKeyTest">Test</button><span id="sKeyMsg" class="small"></span></div>
-    <p class="muted small">The key is kept only on this device. On the free tier Google may use the images to improve its products; for full privacy use a paid key.</p></div>
+    <p class="muted small">Free, but less accurate on dense bills. On the free tier Google may use the images to improve its products; for full privacy use Claude or a paid key.</p></div>
 
-  <div class="card"><h2>🤖 Other AI models (optional, paid — for Compare AI)</h2>
-    <p class="small" style="margin-top:0">Add a Claude or OpenAI key to compare them against Gemini on your own bills (<a href="#/compare">Compare AI</a>). These are paid APIs; keep the keys private.</p>
+  <div class="card"><h2>🤖 OpenAI GPT (optional)</h2>
+    <p class="small" style="margin-top:0">Add an OpenAI key to compare it on your own bills (<a href="#/compare">Compare AI</a>). Keep the key private.</p>
     <div class="fields">
-      <div><label class="l">Claude (Anthropic) API key</label><input class="f" id="sClaudeKey" type="password" value="${g('claudeKey')}" placeholder="sk-ant-..."></div>
-      <div><label class="l">Claude model</label><input class="f" id="sClaudeModel" value="${g('claudeModel') || AI.CLAUDE_DEFAULT_MODEL}"></div>
       <div><label class="l">OpenAI API key</label><input class="f" id="sOpenaiKey" type="password" value="${g('openaiKey')}" placeholder="sk-..."></div>
       <div><label class="l">OpenAI model</label><input class="f" id="sOpenaiModel" value="${g('openaiModel') || AI.OPENAI_DEFAULT_MODEL}"></div>
     </div>
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
-    <p class="muted small">Browser note: Claude works direct from the browser; OpenAI may block direct browser calls (then it needs a small proxy). Use Compare AI to see which works and reads best.</p></div>
+    <p class="muted small">Browser note: OpenAI may block direct browser calls (then it needs a small proxy). Claude works direct from the browser.</p></div>
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
@@ -966,7 +987,25 @@ PAGES.settings = q => {
     </div></div>`;
   $('sTheme').value = DB.getSetting('theme', '') || '';
   $('sRenew').onclick = () => License.renewDialog();
-  if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['claudeKey', 'sClaudeKey'], ['claudeModel', 'sClaudeModel'], ['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
+  if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
+  if ($('sProvider')) {
+    const provNow = () => { const p = AI.PROVIDERS.find(p => p.id === AI.activeProvider()); if ($('sProvNow')) $('sProvNow').innerHTML = 'Bills are read with <b>' + esc(p ? p.name : 'the AI') + '</b>' + (AI.activeProvider() === 'claude' ? '' : (DB.getSetting('claudeKey', '') ? '' : ' — add a Claude key below for the most accurate reading.')); };
+    $('sProvider').value = DB.getSetting('aiProvider', '') || '';
+    $('sProvider').onchange = async () => { await DB.setSetting('aiProvider', $('sProvider').value); provNow(); toast('Reader set'); };
+    provNow();
+  }
+  if ($('sClaudeSave')) $('sClaudeSave').onclick = async () => { await DB.setSetting('claudeKey', $('sClaudeKey').value.trim()); await DB.setSetting('claudeModel', $('sClaudeModel').value.trim()); if ($('sProvNow') && $('sProvider')) { $('sProvider').dispatchEvent(new Event('change')); } $('sClaudeMsg').innerHTML = '<span class="pos">Saved</span>'; };
+  if ($('sClaudeTest')) $('sClaudeTest').onclick = async () => {
+    await DB.setSetting('claudeKey', $('sClaudeKey').value.trim()); await DB.setSetting('claudeModel', $('sClaudeModel').value.trim());
+    const key = $('sClaudeKey').value.trim(), model = $('sClaudeModel').value.trim() || AI.CLAUDE_DEFAULT_MODEL;
+    if (!key) return $('sClaudeMsg').innerHTML = '<span class="neg">Paste your Claude key first.</span>';
+    $('sClaudeMsg').innerHTML = '<span class="spin"></span> Testing…';
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }) });
+      if (r.ok) { $('sClaudeMsg').innerHTML = '<span class="pos">✔ Key works. Set the Reader above to Claude (or Automatic).</span>'; }
+      else { let m = r.status + ''; try { m = (await r.json()).error.message; } catch (e) {} $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(m) + '</span>'; }
+    } catch (e) { $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(e.message) + '</span>'; }
+  };
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
   $('syMake').onclick = () => { $('syShop').value = 'shop_' + Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b => b.toString(36)).join('').slice(0, 24); };
   $('syConnect').onclick = async () => {
