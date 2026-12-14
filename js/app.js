@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v29';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v30';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -328,8 +328,8 @@ function drawBill() {
   let notes = '';
   if (BE.fromAI) {
     const fixed = BE.lines.filter(l => l.autofix).length;
-    notes += `<div class="note">✨ Read by the AI. Check each line against the bill on the right, then press <b>Save bill</b>. Lines with an <b>orange</b> mark couldn't be auto-corrected — please check them.</div>`;
-    if (fixed) notes += `<div class="note ok">✓ Auto-corrected ${fixed} line(s) to match the bill's printed amount (GST or rate adjusted).</div>`;
+    notes += `<div class="note">✨ Read by the AI and checked against the bill. Each line shows <b>✓</b> when its Rate × Qty matches the printed amount, or <b>⚠</b> when it doesn't — fix the ⚠ lines against the image on the right, then press <b>Save bill</b>.</div>`;
+    if (fixed) notes += `<div class="note ok">✓ Adjusted the GST slab on ${fixed} line(s) so they tally with the printed amount.</div>`;
   }
   if (BE.distMatch && BE.distMatch.guess) notes += `<div class="note warn">Distributor matched by a similar name: bill says “${esc(BE.distRaw)}”. Check it is right.</div>`;
   if (BE.newParty && !DB.D.parties.some(p => DB.normKey(p.name) === DB.normKey(BE.distributor))) notes += `<div class="note warn">“${esc(BE.distributor)}” is a new distributor. It will be added to Party Details when you save${BE.newParty.gstin ? ' (GSTIN ' + esc(BE.newParty.gstin) + ')' : ''}.</div>`;
@@ -342,6 +342,7 @@ function drawBill() {
         <div><label class="l">Bill Date *</label><input class="f" type="date" id="beDate" value="${esc(BE.billDate)}"></div>
       </div><div id="beDup" class="small neg" style="margin-top:6px"></div></div>
       <div class="card" style="padding:10px">
+        <div id="beVerify" hidden></div>
         <div class="tw lines-w"><table class="t lines"><thead><tr><th>Sr</th>${COLS.map(c => `<th class="${c[3] ? 'n' : ''}" style="min-width:${COLW[c[0]] || 64}px">${c[1]}</th>`).join('')}<th class="n" style="min-width:96px">Net Amount</th><th></th></tr></thead>
         <tbody id="beBody"></tbody></table></div>
         <datalist id="itemList">${DB.itemNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -374,14 +375,34 @@ async function showImages() {
   document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { ZOOM = Math.max(1, Math.min(4, ZOOM + (+b.dataset.z) * .5)); v.querySelectorAll('img').forEach(i => i.style.width = ZOOM * 100 + '%'); });
   $('beOpen').onclick = () => { const i = v.querySelector('img,iframe'); if (i) window.open(i.src, '_blank'); };
 }
+/* Verify a scanned line against the amount printed on the bill.
+   'ok'  = Qty×Rate×Disc×GST reproduces the printed amount — trustworthy.
+   'off' = it does not; we back-solve the Rate that WOULD reconcile so the user can
+           check that one cell against the image. We never change it silently.
+   'na'  = nothing to check (manual line, or no printed amount / qty / rate). */
+function verifyLine(l) {
+  const amt = N(l.billAmount), q = N(l.qty), rate = N(l.rate), f = (1 - N(l.disc) / 100) * (1 + (N(l.cgst) + N(l.sgst)) / 100);
+  if (!(amt > 0) || !(q > 0) || !(rate > 0)) return { st: 'na' };
+  const computed = DB.r2x(q * rate * f);
+  if (Math.abs(computed - amt) <= Math.max(1, amt * 0.015)) return { st: 'ok', amt };
+  const denom = q * f;
+  return { st: 'off', amt, computed, needRate: denom > 0 ? DB.r2(amt / denom) : 0 };
+}
+function vBadge(l) {
+  const st = (l.item ? verifyLine(l) : { st: 'na' }).st;
+  return st === 'ok' ? '<span class="vbadge ok" title="Matches the amount printed on the bill">✓</span>'
+    : st === 'off' ? '<span class="vbadge bad" title="Does not match the printed amount — check Rate/Qty">⚠</span>' : '';
+}
 function lineIssues(l) {
   const out = [];
   if (l.suggest && l.suggest !== l.item) out.push(`Stock has “${esc(l.suggest)}”. <button data-sug="1">Use that name</button>`);
-  if (l.billAmount && N(l.qty) > 0 && N(l.rate) > 0) {
-    const computed = DB.calcNet(l);
-    if (Math.abs(l.billAmount - computed) > Math.max(1, l.billAmount * 0.015)) out.push(`Rate×Qty = ${money(computed)} but the bill shows <b>${money(l.billAmount)}</b> (saved). Re-check the Rate or Qty cell.`);
+  const vf = verifyLine(l);
+  if (vf.st === 'off') {
+    let m = `Line math = ${money(vf.computed)} but the bill prints <b>${money(vf.amt)}</b> (kept at the printed amount). Check the <b>Rate</b> or <b>Qty</b> cell against the image.`;
+    if (vf.needRate > 0 && Math.abs(vf.needRate - N(l.rate)) > 0.01) m += ` If the bill shows Rate <b>₹${vf.needRate.toFixed(2)}</b>: <button data-setrate="${vf.needRate}">Set Rate ₹${vf.needRate.toFixed(2)}</button>`;
+    out.push(m);
   }
-  if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP.');
+  if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP — check these cells.');
   return out;
 }
 function drawLines() {
@@ -390,7 +411,7 @@ function drawLines() {
     return `<tr class="ln ${iss.length ? 'flag' : ''}" data-i="${i}"><td class="sr">${i + 1}</td>${COLS.map(c => {
       const miss = l.item && ((c[0] === 'batch' || c[0] === 'exp') && !String(l[c[0]] || '').trim() || (c[0] === 'mrp' && !N(l.mrp)) || (c[0] === 'qty' && !N(l.qty) && !N(l.free)));
       return `<td class="${c[2]}" data-l="${c[1]}"><input data-k="${c[0]}" class="${c[3] ? 'num' : ''} ${miss ? 'missing' : ''}" ${c[3] ? 'inputmode="decimal"' : ''} ${c[0] === 'item' ? 'list="itemList"' : ''} value="${esc(l[c[0]] === 0 && c[0] !== 'qty' ? '' : l[c[0]])}" autocomplete="off"></td>`;
-    }).join('')}<td class="netc half" data-l="Net Amount">${money(l.net)}</td><td data-l=""><button class="btn sm" data-del="${i}" title="Delete line">✕</button></td></tr>` +
+    }).join('')}<td class="netc half" data-l="Net Amount">${vBadge(l)}${money(l.net)}</td><td data-l=""><button class="btn sm" data-del="${i}" title="Delete line">✕</button></td></tr>` +
       (iss.length ? `<tr class="hint"><td colspan="${COLS.length + 3}"><div class="linehint">⚠ ${iss.join(' · ')}</div></td></tr>` : '');
   }).join('');
   const body = $('beBody');
@@ -428,7 +449,7 @@ function updateRow(i, typing) {
     const miss = l.item && ((k === 'batch' || k === 'exp') && !String(l[k] || '').trim() || (k === 'mrp' && !N(l.mrp)) || (k === 'qty' && !N(l.qty) && !N(l.free)));
     inp.classList.toggle('missing', !!miss);
   });
-  tr.querySelector('.netc').textContent = money(l.net);
+  tr.querySelector('.netc').innerHTML = vBadge(l) + money(l.net);
   const iss = l.item ? lineIssues(l) : [];
   tr.classList.toggle('flag', iss.length > 0);
   const nx = tr.nextElementSibling, hasHint = nx && nx.classList.contains('hint');
@@ -440,6 +461,7 @@ function updateRow(i, typing) {
 }
 function wireHints() {
   $('beBody').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.item = l.suggest; delete l.suggest; autoFill(l); updateRow(i); drawTotals(); saveDraft(); });
+  $('beBody').querySelectorAll('[data-setrate]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.rate = +b.dataset.setrate; l.net = DB.calcNet(l); updateRow(i); drawTotals(); saveDraft(); });
 }
 /* fills Mfg, HSN, CGST, SGST, MRP from an older bill of the same item (only empty cells), like the Excel sheet */
 function autoFill(l) {
@@ -456,6 +478,18 @@ function drawTotals() {
   const net = DB.r2(ls.reduce((a, l) => a + N(l.net), 0));
   const tot = BE.billTotal ? Math.abs(BE.billTotal - net) <= Math.max(2, net * 0.01) ? `<span class="pill ok">Matches bill total ${money(BE.billTotal)}</span>` : `<span class="pill warn">Bill total says ${money(BE.billTotal)} (difference ${money(BE.billTotal - net)})</span>` : '';
   $('beTot').innerHTML = `${tot}<span class="muted">${ls.length} item${ls.length === 1 ? '' : 's'}</span><span>Qty <b>${qty0(ls.reduce((a, l) => a + N(l.qty), 0))}</b></span><span>Free <b>${qty0(ls.reduce((a, l) => a + N(l.free), 0))}</b></span><span>Total <b>${money(net)}</b></span>`;
+  const vel = $('beVerify');
+  if (vel) {
+    const chk = BE.fromAI ? ls.map(verifyLine) : [], can = chk.filter(v => v.st !== 'na').length, off = chk.filter(v => v.st === 'off').length;
+    if (!BE.fromAI || !can) vel.hidden = true;
+    else {
+      vel.hidden = false;
+      vel.className = 'vsum ' + (off ? 'warn' : 'ok');
+      vel.innerHTML = off
+        ? `⚠ <b>${off}</b> of ${can} line${can === 1 ? '' : 's'} don’t match the amount printed on the bill. They carry a ⚠ — check the <b>Rate</b> or <b>Qty</b> cell against the image (tap the line’s hint for the quick fix).`
+        : `✓ All <b>${can}</b> line${can === 1 ? '' : 's'} match the amounts printed on the bill.`;
+    }
+  }
 }
 function dupCheck() {
   const el = $('beDup'); if (!el) return;
