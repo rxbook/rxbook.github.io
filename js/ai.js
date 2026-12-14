@@ -153,6 +153,25 @@ function gstSlab(g) {
   let best = 0, bd = 1e9; for (const sl of [0, 5, 12, 18, 28]) { const d = Math.abs(sl - g); if (d < bd) { bd = d; best = sl; } }
   return bd <= 1.5 ? best : g;               // otherwise snap only when very close
 }
+/* Auto-correct a scanned line ONLY where it is safe:
+   - if the reading already matches the printed amount (within rounding), keep it;
+   - if changing just the GST slab (0/5/12/18/28), with Rate/Qty/Disc unchanged, makes it match,
+     apply that slab (a clear GST misread) and mark l.autofix;
+   - otherwise leave it: the amount mismatch is flagged and the user gets a one-tap "Use bill amount". */
+function autoCorrectLine(l) {
+  l.net = DB.calcNet(l);
+  const q = DB.num(l.qty), rate = DB.num(l.rate), disc = DB.num(l.disc), amt = DB.num(l.billAmount);
+  if (!(amt > 0 && q > 0 && rate > 0)) return;
+  const tol = Math.max(0.5, amt * 0.005);
+  if (Math.abs(l.net - amt) <= tol) return;                 // already matches
+  const base = q * rate * (1 - disc / 100);                  // price before GST (rate kept as read)
+  for (const g of [0, 5, 12, 18, 28]) {
+    if (Math.abs(base * (1 + g / 100) - amt) <= tol) { const h = DB.r2(g / 2); l.cgst = h; l.sgst = h; l.net = DB.r2x(base * (1 + g / 100)); l.autofix = true; return; }
+  }
+  // not safely fixable (likely a rate/qty/disc misread) -> leave flagged for a one-tap fix
+}
+
+
 function normaliseBill(x) {
   const lines = (x.items || []).filter(i => i && i.item && (DB.num(i.qty) > 0 || DB.num(i.free) > 0)).map(i => {
     // total GST rate: prefer the single total field; else add the split parts; snap to a real GST slab
@@ -170,7 +189,7 @@ function normaliseBill(x) {
     if (m && m.sure) l.item = m.name; else if (m) l.suggest = m.name;
     const info = DB.itemInfo().get(l.item);   // fill blanks from an older bill of the same medicine
     if (info) { if (!l.mfg) l.mfg = info.mfg || ''; if (!l.hsn) l.hsn = info.hsn || ''; if (!l.cgst && !l.sgst) { l.cgst = DB.num(info.cgst); l.sgst = DB.num(info.sgst); } }
-    l.net = DB.calcNet(l);
+    autoCorrectLine(l);
     return l;
   });
   return {

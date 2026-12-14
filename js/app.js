@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v26';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v28';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -326,7 +326,11 @@ function drawBill() {
   const hasImg = BE.pages && BE.pages.filter(Boolean).length && !BE.hideImg;
   const names = DB.D.parties.map(p => p.name).sort();
   let notes = '';
-  if (BE.fromAI) notes += `<div class="note">✨ Read by Gemini. Check each line against the bill on the right (lines with an orange mark need a look), then press <b>Save bill</b>.</div>`;
+  if (BE.fromAI) {
+    const fixed = BE.lines.filter(l => l.autofix).length;
+    notes += `<div class="note">✨ Read by the AI. Check each line against the bill on the right, then press <b>Save bill</b>. Lines with an <b>orange</b> mark couldn't be auto-corrected — please check them.</div>`;
+    if (fixed) notes += `<div class="note ok">✓ Auto-corrected ${fixed} line(s) to match the bill's printed amount (GST or rate adjusted).</div>`;
+  }
   if (BE.distMatch && BE.distMatch.guess) notes += `<div class="note warn">Distributor matched by a similar name: bill says “${esc(BE.distRaw)}”. Check it is right.</div>`;
   if (BE.newParty && !DB.D.parties.some(p => DB.normKey(p.name) === DB.normKey(BE.distributor))) notes += `<div class="note warn">“${esc(BE.distributor)}” is a new distributor. It will be added to Party Details when you save${BE.newParty.gstin ? ' (GSTIN ' + esc(BE.newParty.gstin) + ')' : ''}.</div>`;
   $('page').innerHTML = `${notes}
@@ -375,7 +379,7 @@ function lineIssues(l) {
   if (l.suggest && l.suggest !== l.item) out.push(`Stock has “${esc(l.suggest)}”. <button data-sug="1">Use that name</button>`);
   if (l.billAmount && N(l.qty) > 0 && N(l.rate) > 0) {
     const d = Math.abs(l.billAmount - l.net);
-    if (d > Math.max(1, l.net * 0.015)) out.push(`Bill shows amount ${money(l.billAmount)}, calculated ${money(l.net)}. Check Qty, Rate, Disc % and GST.`);
+    if (d > Math.max(1, l.net * 0.015)) out.push(`Bill shows ${money(l.billAmount)}, calculated ${money(l.net)}. <button data-fixamt="1">Use bill amount</button> or check Qty / Rate.`);
   }
   if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP.');
   return out;
@@ -436,6 +440,15 @@ function updateRow(i, typing) {
 }
 function wireHints() {
   $('beBody').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.item = l.suggest; delete l.suggest; autoFill(l); updateRow(i); drawTotals(); saveDraft(); });
+  // "Use bill amount": trust the printed amount, back-solve the Rate so the line matches the bill
+  $('beBody').querySelectorAll('[data-fixamt]').forEach(b => b.onclick = () => {
+    const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i];
+    const q = N(l.qty), disc = N(l.disc), gst = N(l.cgst) + N(l.sgst), amt = N(l.billAmount);
+    const denom = q * (1 - disc / 100) * (1 + gst / 100);
+    if (denom > 0) l.rate = DB.r2(amt / denom);
+    l.net = DB.calcNet(l);
+    updateRow(i); drawTotals(); saveDraft();
+  });
 }
 /* fills Mfg, HSN, CGST, SGST, MRP from an older bill of the same item (only empty cells), like the Excel sheet */
 function autoFill(l) {
