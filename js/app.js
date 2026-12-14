@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v28';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v29';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -378,8 +378,8 @@ function lineIssues(l) {
   const out = [];
   if (l.suggest && l.suggest !== l.item) out.push(`Stock has “${esc(l.suggest)}”. <button data-sug="1">Use that name</button>`);
   if (l.billAmount && N(l.qty) > 0 && N(l.rate) > 0) {
-    const d = Math.abs(l.billAmount - l.net);
-    if (d > Math.max(1, l.net * 0.015)) out.push(`Bill shows ${money(l.billAmount)}, calculated ${money(l.net)}. <button data-fixamt="1">Use bill amount</button> or check Qty / Rate.`);
+    const computed = DB.calcNet(l);
+    if (Math.abs(l.billAmount - computed) > Math.max(1, l.billAmount * 0.015)) out.push(`Rate×Qty = ${money(computed)} but the bill shows <b>${money(l.billAmount)}</b> (saved). Re-check the Rate or Qty cell.`);
   }
   if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP.');
   return out;
@@ -440,15 +440,6 @@ function updateRow(i, typing) {
 }
 function wireHints() {
   $('beBody').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.item = l.suggest; delete l.suggest; autoFill(l); updateRow(i); drawTotals(); saveDraft(); });
-  // "Use bill amount": trust the printed amount, back-solve the Rate so the line matches the bill
-  $('beBody').querySelectorAll('[data-fixamt]').forEach(b => b.onclick = () => {
-    const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i];
-    const q = N(l.qty), disc = N(l.disc), gst = N(l.cgst) + N(l.sgst), amt = N(l.billAmount);
-    const denom = q * (1 - disc / 100) * (1 + gst / 100);
-    if (denom > 0) l.rate = DB.r2(amt / denom);
-    l.net = DB.calcNet(l);
-    updateRow(i); drawTotals(); saveDraft();
-  });
 }
 /* fills Mfg, HSN, CGST, SGST, MRP from an older bill of the same item (only empty cells), like the Excel sheet */
 function autoFill(l) {
@@ -506,7 +497,7 @@ async function saveBill() {
   const rows = ls.map(l => ({
     billDate: BE.billDate, invoiceNo: inv, distributor: dist, item: DB.normKey(l.item), mfg: String(l.mfg || '').toUpperCase().trim(), hsn: String(l.hsn || '').trim(),
     batch: String(l.batch || '').toUpperCase().trim(), exp: DB.expNorm(l.exp), qty: N(l.qty), free: N(l.free), mrp: N(l.mrp), rate: N(l.rate), disc: N(l.disc),
-    cgst: N(l.cgst), sgst: N(l.sgst), net: DB.calcNet(l), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
+    cgst: N(l.cgst), sgst: N(l.sgst), net: (N(l.net) || DB.calcNet(l)), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
   }));
   await DB.putMany('purchases', rows);
   if (!DB.getSetting('keepImages', true)) { for (const id of (BE.pages || [])) if (id) await DB.delImage(id); }

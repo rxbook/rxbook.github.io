@@ -49,9 +49,13 @@ const BILL_SCHEMA = {
 const PROMPT = `You read Indian pharmacy purchase bills (GST tax invoices from medicine distributors / wholesalers).
 The layout differs between distributors. Read EVERY product line of the table, top to bottom, including lines that continue on later pages.
 Rules:
-- Read numbers exactly as printed. Do not invent values. If a value is not printed, use 0 for numbers and "" for text.
-- qty is the charged quantity; free (scheme, bonus, F.Qty, "+1" in "10+1") is separate.
-- rate is the per-pack purchase price before discount and before GST (PTR / Rate). If the bill only shows a price that already includes GST, convert it back to the price before GST.
+- Read numbers EXACTLY as printed, digit by digit. Do not invent, round, or adjust any value. If a value is not printed, use 0 for numbers and "" for text.
+- Read each column into the RIGHT field. These are different columns — never swap them:
+   • mrp = the MRP column (highest price; what the customer pays).
+   • rate = the purchase/PTR/Rate column (what the pharmacy pays per pack, BEFORE discount and GST). It is lower than MRP.
+   • amount = the last column (the line's net value as printed). Copy it exactly; do NOT recompute it.
+- Do NOT make amount equal qty×rate by changing rate or mrp. If your numbers don't multiply out, re-read the digits — keep what is actually printed, even if it doesn't tally.
+- qty is the charged quantity; free (scheme, bonus, F.Qty, "+1" in "10+1") is separate. Read qty carefully (a small whole number).
 - GST: give gst_percent as the TOTAL rate on this line (0, 5, 12, 18 or 28). If the bill shows CGST% and SGST% separately, add them (6+6=12).
 - Expiry: always give M/YY (e.g. "03/27" -> "3/27", "MAR-2027" -> "3/27").
 - Ignore subtotal, tax summary, round-off and total rows: they are not items.
@@ -153,22 +157,21 @@ function gstSlab(g) {
   let best = 0, bd = 1e9; for (const sl of [0, 5, 12, 18, 28]) { const d = Math.abs(sl - g); if (d < bd) { bd = d; best = sl; } }
   return bd <= 1.5 ? best : g;               // otherwise snap only when very close
 }
-/* Auto-correct a scanned line ONLY where it is safe:
-   - if the reading already matches the printed amount (within rounding), keep it;
-   - if changing just the GST slab (0/5/12/18/28), with Rate/Qty/Disc unchanged, makes it match,
-     apply that slab (a clear GST misread) and mark l.autofix;
-   - otherwise leave it: the amount mismatch is flagged and the user gets a one-tap "Use bill amount". */
+/* Set the line's value WITHOUT distorting what was read:
+   - the line value (net) = the amount printed on the bill (the one number we can trust for money);
+   - rate, MRP, qty, discount stay EXACTLY as read — never back-solved;
+   - if only the GST slab is off and fixing it (rate/qty/disc unchanged) makes it tally, correct the slab.
+   The review still flags a line whose Rate×Qty doesn't tally, so the user can check that cell. */
 function autoCorrectLine(l) {
-  l.net = DB.calcNet(l);
   const q = DB.num(l.qty), rate = DB.num(l.rate), disc = DB.num(l.disc), amt = DB.num(l.billAmount);
-  if (!(amt > 0 && q > 0 && rate > 0)) return;
-  const tol = Math.max(0.5, amt * 0.005);
-  if (Math.abs(l.net - amt) <= tol) return;                 // already matches
-  const base = q * rate * (1 - disc / 100);                  // price before GST (rate kept as read)
-  for (const g of [0, 5, 12, 18, 28]) {
-    if (Math.abs(base * (1 + g / 100) - amt) <= tol) { const h = DB.r2(g / 2); l.cgst = h; l.sgst = h; l.net = DB.r2x(base * (1 + g / 100)); l.autofix = true; return; }
+  const computed = DB.calcNet(l);
+  if (amt > 0 && q > 0 && rate > 0) {
+    const base = q * rate * (1 - disc / 100), tol = Math.max(0.5, amt * 0.005);
+    if (Math.abs(computed - amt) > tol) {                     // a clear GST misread? fix only the slab
+      for (const g of [0, 5, 12, 18, 28]) { if (Math.abs(base * (1 + g / 100) - amt) <= tol) { const h = DB.r2(g / 2); l.cgst = h; l.sgst = h; l.autofix = true; break; } }
+    }
   }
-  // not safely fixable (likely a rate/qty/disc misread) -> leave flagged for a one-tap fix
+  l.net = amt > 0 ? DB.r2x(amt) : computed;                    // trust the printed amount; never change rate/MRP
 }
 
 
