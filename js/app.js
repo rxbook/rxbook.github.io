@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v33';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v34';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -417,15 +417,24 @@ function lineIssues(l) {
   if (l.item && N(l.mrp) && N(l.rate) && N(l.rate) > N(l.mrp)) out.push('Rate is higher than MRP — check these cells.');
   return out;
 }
+/* HTML for one bill line (row + its hint row). Also stamps l.h1 for saving/reports. */
+function lineRowHtml(l, i) {
+  const iss = l.item ? lineIssues(l) : [];
+  const h1 = l.item ? (window.H1 && H1.detect(l.item)) : null;
+  l.h1 = !!h1;
+  const hint = [
+    iss.length ? '⚠ ' + iss.join(' · ') : '',
+    h1 ? `<span class="h1note">⚠ <b>Schedule H1 drug</b> — sell only on a prescription you keep, and record it in the H1 register.</span> <button class="h1btn" data-h1off="${i}">Mark not H1</button>` : '',
+  ].filter(Boolean).join('<br>');
+  return `<tr class="ln ${iss.length ? 'flag' : ''} ${h1 ? 'h1row' : ''}" data-i="${i}"><td class="sr">${i + 1}</td>${COLS.map(c => {
+    const miss = l.item && ((c[0] === 'batch' || c[0] === 'exp') && !String(l[c[0]] || '').trim() || (c[0] === 'mrp' && !N(l.mrp)) || (c[0] === 'qty' && !N(l.qty) && !N(l.free)));
+    const h1tag = c[0] === 'item' && l.item ? (h1 ? ' <span class="h1pill" title="Schedule H1 drug">H1</span>' : ` <button class="h1add" data-h1on="${i}" title="Mark this as a Schedule H1 drug">+H1</button>`) : '';
+    return `<td class="${c[2]}" data-l="${c[1]}"><input data-k="${c[0]}" class="${c[3] ? 'num' : ''} ${miss ? 'missing' : ''}" ${c[3] ? 'inputmode="decimal"' : ''} ${c[0] === 'item' ? 'list="itemList"' : ''} value="${esc(l[c[0]] === 0 && c[0] !== 'qty' ? '' : l[c[0]])}" autocomplete="off">${h1tag}</td>`;
+  }).join('')}<td class="netc half" data-l="Net Amount">${vBadge(l)}${money(l.net)}</td><td data-l=""><button class="btn sm" data-del="${i}" title="Delete line">✕</button></td></tr>` +
+    (hint ? `<tr class="hint"><td colspan="${COLS.length + 3}"><div class="linehint">${hint}</div></td></tr>` : '');
+}
 function drawLines() {
-  $('beBody').innerHTML = BE.lines.map((l, i) => {
-    const iss = l.item ? lineIssues(l) : [];
-    return `<tr class="ln ${iss.length ? 'flag' : ''}" data-i="${i}"><td class="sr">${i + 1}</td>${COLS.map(c => {
-      const miss = l.item && ((c[0] === 'batch' || c[0] === 'exp') && !String(l[c[0]] || '').trim() || (c[0] === 'mrp' && !N(l.mrp)) || (c[0] === 'qty' && !N(l.qty) && !N(l.free)));
-      return `<td class="${c[2]}" data-l="${c[1]}"><input data-k="${c[0]}" class="${c[3] ? 'num' : ''} ${miss ? 'missing' : ''}" ${c[3] ? 'inputmode="decimal"' : ''} ${c[0] === 'item' ? 'list="itemList"' : ''} value="${esc(l[c[0]] === 0 && c[0] !== 'qty' ? '' : l[c[0]])}" autocomplete="off"></td>`;
-    }).join('')}<td class="netc half" data-l="Net Amount">${vBadge(l)}${money(l.net)}</td><td data-l=""><button class="btn sm" data-del="${i}" title="Delete line">✕</button></td></tr>` +
-      (iss.length ? `<tr class="hint"><td colspan="${COLS.length + 3}"><div class="linehint">⚠ ${iss.join(' · ')}</div></td></tr>` : '');
-  }).join('');
+  $('beBody').innerHTML = BE.lines.map((l, i) => lineRowHtml(l, i)).join('');
   const body = $('beBody');
   body.querySelectorAll('input').forEach(inp => {
     inp.oninput = () => lineInput(inp, false);
@@ -463,10 +472,16 @@ function updateRow(i, typing) {
   });
   tr.querySelector('.netc').innerHTML = vBadge(l) + money(l.net);
   const iss = l.item ? lineIssues(l) : [];
+  const h1 = l.item ? (window.H1 && H1.detect(l.item)) : null; l.h1 = !!h1;
   tr.classList.toggle('flag', iss.length > 0);
+  tr.classList.toggle('h1row', !!h1);
+  const itemTd = tr.querySelector('td[data-l="Item Name"]');
+  if (itemTd) { const old = itemTd.querySelector('.h1pill,.h1add'); if (old) old.remove();
+    if (l.item) itemTd.insertAdjacentHTML('beforeend', h1 ? ' <span class="h1pill" title="Schedule H1 drug">H1</span>' : ` <button class="h1add" data-h1on="${i}" title="Mark this as a Schedule H1 drug">+H1</button>`); }
+  const hint = [iss.length ? '⚠ ' + iss.join(' · ') : '', h1 ? `<span class="h1note">⚠ <b>Schedule H1 drug</b> — sell only on a prescription you keep, and record it in the H1 register.</span> <button class="h1btn" data-h1off="${i}">Mark not H1</button>` : ''].filter(Boolean).join('<br>');
   const nx = tr.nextElementSibling, hasHint = nx && nx.classList.contains('hint');
-  if (iss.length) {
-    const html = `<td colspan="${COLS.length + 3}"><div class="linehint">⚠ ${iss.join(' · ')}</div></td>`;
+  if (hint) {
+    const html = `<td colspan="${COLS.length + 3}"><div class="linehint">${hint}</div></td>`;
     if (hasHint) nx.innerHTML = html; else tr.insertAdjacentHTML('afterend', `<tr class="hint">${html}</tr>`);
     wireHints();
   } else if (hasHint) nx.remove();
@@ -475,6 +490,8 @@ function wireHints() {
   $('beBody').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.item = l.suggest; delete l.suggest; autoFill(l); updateRow(i); drawTotals(); saveDraft(); });
   $('beBody').querySelectorAll('[data-setrate]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.rate = +b.dataset.setrate; l.net = DB.calcNet(l); updateRow(i); drawTotals(); saveDraft(); });
   $('beBody').querySelectorAll('[data-setqty]').forEach(b => b.onclick = () => { const tr = b.closest('tr').previousElementSibling, i = +tr.dataset.i, l = BE.lines[i]; l.qty = +b.dataset.setqty; l.net = DB.calcNet(l); updateRow(i); drawTotals(); saveDraft(); });
+  $('beBody').querySelectorAll('[data-h1on]').forEach(b => b.onclick = async () => { const i = +b.dataset.h1on; if (!BE.lines[i] || !BE.lines[i].item) return; await H1.setMark(BE.lines[i].item, true); updateRow(i); saveDraft(); });
+  $('beBody').querySelectorAll('[data-h1off]').forEach(b => b.onclick = async () => { const i = +b.dataset.h1off; await H1.setMark(BE.lines[i].item, false); updateRow(i); saveDraft(); });
 }
 /* fills Mfg, HSN, CGST, SGST, MRP from an older bill of the same item (only empty cells), like the Excel sheet */
 function autoFill(l) {
@@ -544,7 +561,7 @@ async function saveBill() {
   const rows = ls.map(l => ({
     billDate: BE.billDate, invoiceNo: inv, distributor: dist, item: DB.normKey(l.item), mfg: String(l.mfg || '').toUpperCase().trim(), hsn: String(l.hsn || '').trim(),
     batch: String(l.batch || '').toUpperCase().trim(), exp: DB.expNorm(l.exp), qty: N(l.qty), free: N(l.free), mrp: N(l.mrp), rate: N(l.rate), disc: N(l.disc),
-    cgst: N(l.cgst), sgst: N(l.sgst), net: (N(l.net) || DB.calcNet(l)), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
+    cgst: N(l.cgst), sgst: N(l.sgst), net: (N(l.net) || DB.calcNet(l)), h1: !!(window.H1 && H1.isH1(l.item)), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
   }));
   await DB.putMany('purchases', rows);
   if (!DB.getSetting('keepImages', true)) { for (const id of (BE.pages || [])) if (id) await DB.delImage(id); }
@@ -931,6 +948,12 @@ PAGES.settings = q => {
     </div>
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
     <p class="muted small">Browser note: OpenAI may block direct browser calls (then it needs a small proxy). Claude works direct from the browser.</p></div>
+
+  <div class="card" id="sec-h1"><h2>💊 Schedule H1 drugs</h2>
+    <p class="small" style="margin-top:0">When you enter a product whose name matches this list, the bill shows a red <b>H1</b> mark — a reminder to keep the prescription and fill the H1 register. This is a <b>starter list for convenience, not legal advice</b>: verify it against the current Schedule H1 and edit it to match what you stock.</p>
+    <div class="row-flex" style="margin:8px 0"><input class="f grow" id="h1Add" placeholder="Add a drug or brand, e.g. CEFUROXIME" autocomplete="off"><button class="btn pri" id="h1AddBtn">Add</button></div>
+    <div id="h1Chips" class="h1chips"></div>
+    <p class="muted small" style="margin-top:8px">On any bill line you can also tap <b>+H1</b> to flag a product that is not in this list, or <b>Mark not H1</b> to remove the mark — those apply to that exact product name.</p></div>
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
@@ -1006,6 +1029,17 @@ PAGES.settings = q => {
       else { let m = r.status + ''; try { m = (await r.json()).error.message; } catch (e) {} $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(m) + '</span>'; }
     } catch (e) { $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(e.message) + '</span>'; }
   };
+  if ($('h1Chips')) {
+    const drawH1 = () => {
+      const words = (window.H1 ? H1.wordList() : []).slice().sort();
+      $('h1Chips').innerHTML = words.length ? words.map(w => `<span class="h1chip">${esc(w)} <button data-h1del="${esc(w)}" title="Remove">✕</button></span>`).join('') : '<span class="muted small">List is empty — add the drugs you want flagged.</span>';
+      $('h1Chips').querySelectorAll('[data-h1del]').forEach(b => b.onclick = async () => { await H1.removeWord(b.dataset.h1del); drawH1(); });
+    };
+    drawH1();
+    const addH1 = async () => { const v = $('h1Add').value.trim(); if (!v) return; await H1.addWord(v); $('h1Add').value = ''; drawH1(); toast('Added to the H1 list'); };
+    $('h1AddBtn').onclick = addH1;
+    $('h1Add').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addH1(); } };
+  }
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
   $('syMake').onclick = () => { $('syShop').value = 'shop_' + Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b => b.toString(36)).join('').slice(0, 24); };
   $('syConnect').onclick = async () => {
