@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v34';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v35';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -42,7 +42,7 @@ function download(name, blob) { const a = document.createElement('a'); a.href = 
 const NAV = [
   ['grp', 'Overview'], ['dashboard', 'Dashboard', '◧'],
   ['grp', 'Bills'], ['scan', 'Scan bills', '📷'], ['bill', 'Bill Entry', '✎'], ['ledger', 'Distributor ledger', '▤'], ['purchases', 'Purchase Details', '📑'], ['parties', 'Party Details', '🏢'],
-  ['grp', 'Sales'], ['sale', 'Sales Invoice', '🧮'], ['sales', 'Sales', '🧾'], ['saleitems', 'Sale Items', '☰'], ['gst', 'GST', '%'],
+  ['grp', 'Sales'], ['sale', 'Sales Invoice', '🧮'], ['sales', 'Sales', '🧾'], ['saleitems', 'Sale Items', '☰'], ['gst', 'GST', '%'], ['h1report', 'H1 Register', '💊'],
   ['grp', 'Stock'], ['stock', 'Stocks', '📦'], ['medicine', 'Medicine Search', '🔍'], ['expiry', 'Expiry Search', '⏳'],
   ['grp', 'Setup'], ['compare', 'Compare AI', '🆚'], ['settings', 'Settings & data', '⚙'],
 ];
@@ -897,6 +897,93 @@ function expiryReport(E, pdf) {
   if (pdf) toast('In the dialog, choose “Save as PDF” as the printer');
 }
 
+/* ================= SCHEDULE H1 REGISTER ================= */
+function h1MonthRange(which) {
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth();
+  const iso = (yy, mm, dd) => `${yy}-${String(mm + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  const last = (yy, mm) => new Date(yy, mm + 1, 0).getDate();
+  if (which === 'this') return [iso(y, m, 1), iso(y, m, last(y, m))];
+  if (which === 'last') { const pm = m === 0 ? 11 : m - 1, py = m === 0 ? y - 1 : y; return [iso(py, pm, 1), iso(py, pm, last(py, pm))]; }
+  if (which === '3') { let sm = m - 2, sy = y; while (sm < 0) { sm += 12; sy--; } return [iso(sy, sm, 1), iso(y, m, last(y, m))]; }
+  if (which === 'fy') { const fy = m >= 3 ? y : y - 1; return [iso(fy, 3, 1), iso(fy + 1, 2, 31)]; }   // Apr–Mar
+  return ['', ''];
+}
+PAGES.h1report = q => {
+  const mode = q.get('mode') === 'purchase' ? 'purchase' : 'sale';
+  let from = q.get('from') || '', to = q.get('to') || '', s = q.get('s') || '';
+  if (!from && !to && !q.has('all')) [from, to] = h1MonthRange('this');
+  const inRange = dt => (!from || (dt || '') >= from) && (!to || (dt || '') <= to);
+  const isH1 = n => window.H1 && H1.isH1(n);
+  let rows = [];
+  if (mode === 'sale') {
+    const hdr = new Map(DB.D.sales.map(x => [String(x.invoiceNo || '').trim(), x]));
+    rows = DB.D.saleItems.filter(x => x.item && isH1(x.item) && inRange(x.date)).map(x => {
+      const h = hdr.get(String(x.invoiceNo || '').trim()) || {};
+      return { date: x.date, item: DB.normKey(x.item), batch: x.batch === '-' ? '' : x.batch, qty: N(x.qtyPacks), net: N(x.net), inv: x.invoiceNo, patient: h.patient || '', doctor: h.doctor || '', drReg: h.drReg || '' };
+    });
+  } else {
+    rows = DB.D.purchases.filter(l => l.item && isH1(l.item) && inRange(l.billDate)).map(l => ({
+      date: l.billDate, item: DB.normKey(l.item), batch: String(l.batch || '').trim(), exp: l.exp, qty: N(l.qty), free: N(l.free), net: N(l.net), inv: l.invoiceNo, party: l.distributor }));
+  }
+  if (s) rows = rows.filter(r => DB.matchWords([r.item, r.batch, r.inv, r.patient, r.doctor, r.party].filter(Boolean).join(' '), s));
+  rows.sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.item.localeCompare(b.item));
+  const totQ = rows.reduce((x, r) => x + r.qty, 0), totV = rows.reduce((x, r) => x + N(r.net), 0);
+  const REP = { mode, from, to, rows, totQ, totV };
+  const dShow = iso => iso ? DB.showDate(iso) : '';
+  setTop('H1 Register', rows.length ? `<button class="btn" id="hPdf">⬇ <span class="lbl">Save as PDF</span></button><button class="btn" id="hPrint">🖨 <span class="lbl">Print</span></button>` : '');
+  const cols = mode === 'sale'
+    ? [{ h: 'Date', f: r => dShow(r.date) }, { h: 'Drug (H1)', f: r => esc(r.item) }, { h: 'Batch', f: r => esc(r.batch) }, { h: 'Qty', n: 1, f: r => qty0(r.qty) },
+       { h: 'Patient', f: r => esc(r.patient) }, { h: 'Doctor', f: r => esc(r.doctor) + (r.drReg ? ' <span class="muted">(' + esc(r.drReg) + ')</span>' : '') }, { h: 'Invoice', f: r => esc(r.inv) }]
+    : [{ h: 'Date', f: r => dShow(r.date) }, { h: 'Drug (H1)', f: r => esc(r.item) }, { h: 'Batch', f: r => esc(r.batch) }, { h: 'Exp', f: r => esc(DB.expShow(DB.expKey(r.exp)) || r.exp || '') }, { h: 'Qty', n: 1, f: r => qty0(r.qty) }, { h: 'Free', n: 1, f: r => r.free ? qty0(r.free) : '' }, { h: 'Distributor', f: r => esc(r.party) }, { h: 'Invoice', f: r => esc(r.inv) }];
+  const foot = mode === 'sale' ? ['TOTAL', '', '', qty0(totQ), '', '', ''] : ['TOTAL', '', '', '', qty0(totQ), qty0(rows.reduce((x, r) => x + (r.free || 0), 0)), '', ''];
+  $('page').innerHTML = `
+    <div class="card"><div class="chips">
+      <button class="chip ${mode === 'sale' ? 'on' : ''}" data-mode="sale">Sales (dispensing register)</button>
+      <button class="chip ${mode === 'purchase' ? 'on' : ''}" data-mode="purchase">Purchases (stock received)</button>
+    </div>
+    <div class="fields" style="margin-top:10px"><div><label class="l">From</label><input class="f" type="date" id="hF" value="${esc(from)}"></div><div><label class="l">To</label><input class="f" type="date" id="hT" value="${esc(to)}"></div>
+      <div style="grid-column:1/-1"><label class="l">Search drug / patient / batch</label><input class="f" id="hS" value="${esc(s)}" autocomplete="off" placeholder="type to filter"></div></div>
+    <div class="chips" style="margin-top:10px"><button class="chip" data-q="this">This month</button><button class="chip" data-q="last">Last month</button><button class="chip" data-q="3">Last 3 months</button><button class="chip" data-q="fy">This financial year</button><button class="chip" data-q="all">All</button></div></div>
+    <div class="note ${rows.length ? (mode === 'sale' ? 'warn' : '') : 'ok'}">${rows.length ? `${rows.length} H1 ${mode === 'sale' ? 'sale' : 'purchase'} line(s)${from || to ? ' · ' + dShow(from) + ' to ' + dShow(to) : ''} · total qty ${qty0(totQ)}${mode === 'purchase' && totV ? ' · ' + money(totV) : ''}` : `No Schedule H1 ${mode === 'sale' ? 'sales' : 'purchases'} found in this range.`}
+      ${mode === 'sale' ? ' <span class="muted small">Keep the prescriptions and this register for 3 years.</span>' : ''}</div>
+    ${table('h1r', cols, rows, { foot: rows.length ? foot : null, empty: 'Nothing to show.' })}`;
+  const upd = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s: $('hS').value.trim(), ...(from || to ? {} : { all: '1' }) });
+  $('hF').onchange = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s });
+  $('hT').onchange = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s });
+  $('hS').oninput = debounce(e => { history.replaceState(null, '', '#/h1report?' + new URLSearchParams({ mode, from, to, s: e.target.value, ...(from || to ? {} : { all: '1' }) })); PAGES.h1report(route().q); $('hS').focus(); $('hS').setSelectionRange(99, 99); }, 250);
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => go('h1report', { mode: b.dataset.mode, from, to, s, ...(from || to ? {} : { all: '1' }) }));
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const w = b.dataset.q; if (w === 'all') return go('h1report', { mode, s, all: '1' }); const [f2, t2] = h1MonthRange(w); go('h1report', { mode, from: f2, to: t2, s }); });
+  if ($('hPrint')) $('hPrint').onclick = () => h1Report(REP, false);
+  if ($('hPdf')) $('hPdf').onclick = () => h1Report(REP, true);
+  wireTable('h1r', rows, null, () => PAGES.h1report(route().q));
+};
+/* Printable / Save-as-PDF Schedule H1 register (browser print dialog offers Save as PDF) */
+function h1Report(R, pdf) {
+  const dShow = iso => iso ? DB.showDate(iso) : '';
+  const title = 'Schedule H1 register — ' + (R.mode === 'sale' ? 'sales (dispensing)' : 'purchases') + (R.from || R.to ? '  ' + dShow(R.from) + ' to ' + dShow(R.to) : '  (all dates)');
+  const head = R.mode === 'sale'
+    ? '<th>#</th><th>Date</th><th>Drug (H1)</th><th>Batch</th><th class="n">Qty</th><th>Patient</th><th>Doctor (Reg. No.)</th><th>Invoice</th>'
+    : '<th>#</th><th>Date</th><th>Drug (H1)</th><th>Batch</th><th>Exp</th><th class="n">Qty</th><th class="n">Free</th><th>Distributor</th><th>Invoice</th>';
+  const body = R.rows.map((r, i) => R.mode === 'sale'
+    ? `<tr><td>${i + 1}</td><td>${dShow(r.date)}</td><td>${esc(r.item)}</td><td>${esc(r.batch)}</td><td class="n">${qty0(r.qty)}</td><td>${esc(r.patient)}</td><td>${esc(r.doctor)}${r.drReg ? ' (' + esc(r.drReg) + ')' : ''}</td><td>${esc(r.inv)}</td></tr>`
+    : `<tr><td>${i + 1}</td><td>${dShow(r.date)}</td><td>${esc(r.item)}</td><td>${esc(r.batch)}</td><td>${esc(DB.expShow(DB.expKey(r.exp)) || r.exp || '')}</td><td class="n">${qty0(r.qty)}</td><td class="n">${r.free ? qty0(r.free) : ''}</td><td>${esc(r.party)}</td><td>${esc(r.inv)}</td></tr>`).join('');
+  const cells = R.mode === 'sale' ? 8 : 9;
+  const html = `<h1>${esc(DB.getSetting('shopName', '') || 'Pharmacy')}</h1>
+    <div class="sub">${esc([DB.getSetting('shopAddress', ''), DB.getSetting('shopLic1', '') && 'DL ' + DB.getSetting('shopLic1', '')].filter(Boolean).join(' · '))}</div>
+    <h2>${esc(title)}</h2>
+    <div class="meta">Printed ${new Date().toLocaleString('en-IN')} · ${R.rows.length} line(s) · total qty ${qty0(R.totQ)}</div>
+    <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>
+      <tfoot><tr><td colspan="${R.mode === 'sale' ? 4 : 5}">TOTAL</td><td class="n">${qty0(R.totQ)}</td><td colspan="${R.mode === 'sale' ? 3 : cells - 6}"></td></tr></tfoot></table>
+    <p class="foot">Schedule H1 drugs: dispensed only against a prescription, which is retained. This register and the prescriptions are kept for three years. Verify the H1 drug list against the current Drugs &amp; Cosmetics Rules.</p>`;
+  const css = `@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#000;margin:0}h1{font-size:16px;margin:0}.sub{color:#444;font-size:11px}h2{font-size:13px;margin:6px 0 2px;font-weight:600}.meta{color:#555;font-size:11px;margin-bottom:10px}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;font-size:11px;text-align:left}th{background:#eee}td.n,th.n{text-align:right}tfoot td{font-weight:bold;background:#f3f3f3}.foot{margin-top:10px;color:#555;font-size:10px}`;
+  const w = window.open('', '_blank');
+  if (!w) return toast('Allow pop-ups to ' + (pdf ? 'save the PDF' : 'print'));
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${html}<script>setTimeout(()=>{print()},350)<\/script></body></html>`);
+  w.document.close();
+  if (pdf) toast('In the dialog, choose “Save as PDF” as the printer');
+}
+
 /* ================= SETTINGS ================= */
 PAGES.settings = q => {
   setTop('Settings & data');
@@ -953,7 +1040,8 @@ PAGES.settings = q => {
     <p class="small" style="margin-top:0">When you enter a product whose name matches this list, the bill shows a red <b>H1</b> mark — a reminder to keep the prescription and fill the H1 register. This is a <b>starter list for convenience, not legal advice</b>: verify it against the current Schedule H1 and edit it to match what you stock.</p>
     <div class="row-flex" style="margin:8px 0"><input class="f grow" id="h1Add" placeholder="Add a drug or brand, e.g. CEFUROXIME" autocomplete="off"><button class="btn pri" id="h1AddBtn">Add</button></div>
     <div id="h1Chips" class="h1chips"></div>
-    <p class="muted small" style="margin-top:8px">On any bill line you can also tap <b>+H1</b> to flag a product that is not in this list, or <b>Mark not H1</b> to remove the mark — those apply to that exact product name.</p></div>
+    <p class="muted small" style="margin-top:8px">On any bill line you can also tap <b>+H1</b> to flag a product that is not in this list, or <b>Mark not H1</b> to remove the mark — those apply to that exact product name.</p>
+    <div class="row-flex" style="margin-top:6px"><a class="btn" href="#/h1report">💊 Open the H1 register report</a></div></div>
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
