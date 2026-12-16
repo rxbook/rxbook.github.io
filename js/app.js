@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v36';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v37';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -63,9 +63,11 @@ const go = (p, q) => { location.hash = '#/' + p + (q ? '?' + new URLSearchParams
 function setTop(title, actions) { $('pageTitle').textContent = title; $('topActions').innerHTML = actions || ''; document.title = title + ' · Pharmacy Bill'; }
 const PAGES = {};
 let LIMIT = {};
+let SETTINGS_OK = false;   // Settings-tab unlock, cleared whenever you leave Settings
 function render() {
   const r = route();
   closeSide();
+  if (r.page !== 'settings') SETTINGS_OK = false;
   (PAGES[r.page] || PAGES.dashboard)(r.q);
   renderNav();
   $('licBar').innerHTML = License.licenseBanner();
@@ -946,7 +948,11 @@ PAGES.h1report = q => {
     <div class="chips" style="margin-top:10px"><button class="chip" data-q="this">This month</button><button class="chip" data-q="last">Last month</button><button class="chip" data-q="3">Last 3 months</button><button class="chip" data-q="fy">This financial year</button><button class="chip" data-q="all">All</button></div></div>
     <div class="note ${rows.length ? (mode === 'sale' ? 'warn' : '') : 'ok'}">${rows.length ? `${rows.length} H1 ${mode === 'sale' ? 'sale' : 'purchase'} line(s)${from || to ? ' · ' + dShow(from) + ' to ' + dShow(to) : ''} · total qty ${qty0(totQ)}${mode === 'purchase' && totV ? ' · ' + money(totV) : ''}` : `No Schedule H1 ${mode === 'sale' ? 'sales' : 'purchases'} found in this range.`}
       ${mode === 'sale' ? ' <span class="muted small">Keep the prescriptions and this register for 3 years.</span>' : ''}</div>
-    ${table('h1r', cols, rows, { foot: rows.length ? foot : null, empty: 'Nothing to show.' })}`;
+    ${table('h1r', cols, rows, { foot: rows.length ? foot : null, empty: 'Nothing to show.' })}
+    <div class="card"><details><summary><b>💊 Edit the Schedule H1 drug list</b></summary>
+      <p class="small" style="margin:8px 0 0">When a product name matches this list, the bill shows a red <b>H1</b> mark. This is a <b>starter list for convenience, not legal advice</b> — verify it against the current Schedule H1 and edit it to match what you stock. On a bill line you can also tap <b>+H1</b> / <b>Mark not H1</b> for one product.</p>
+      <div class="row-flex" style="margin:10px 0"><input class="f grow" id="h1Add" placeholder="Add a drug or brand, e.g. CEFUROXIME" autocomplete="off"><button class="btn pri" id="h1AddBtn">Add</button></div>
+      <div id="h1Chips" class="h1chips"></div></details></div>`;
   const upd = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s: $('hS').value.trim(), ...(from || to ? {} : { all: '1' }) });
   $('hF').onchange = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s });
   $('hT').onchange = () => go('h1report', { mode, from: $('hF').value, to: $('hT').value, s });
@@ -955,6 +961,17 @@ PAGES.h1report = q => {
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const w = b.dataset.q; if (w === 'all') return go('h1report', { mode, s, all: '1' }); const [f2, t2] = h1MonthRange(w); go('h1report', { mode, from: f2, to: t2, s }); });
   if ($('hPrint')) $('hPrint').onclick = () => h1Report(REP, false);
   if ($('hPdf')) $('hPdf').onclick = () => h1Report(REP, true);
+  if ($('h1Chips')) {
+    const drawH1 = () => {
+      const words = (window.H1 ? H1.wordList() : []).slice().sort();
+      $('h1Chips').innerHTML = words.length ? words.map(w => `<span class="h1chip">${esc(w)} <button data-h1del="${esc(w)}" title="Remove">✕</button></span>`).join('') : '<span class="muted small">List is empty — add the drugs you want flagged.</span>';
+      $('h1Chips').querySelectorAll('[data-h1del]').forEach(b => b.onclick = async () => { await H1.removeWord(b.dataset.h1del); drawH1(); });
+    };
+    drawH1();
+    const addH1 = async () => { const v = $('h1Add').value.trim(); if (!v) return; await H1.addWord(v); $('h1Add').value = ''; drawH1(); toast('Added to the H1 list'); };
+    $('h1AddBtn').onclick = addH1;
+    $('h1Add').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addH1(); } };
+  }
   wireTable('h1r', rows, null, () => PAGES.h1report(route().q));
 };
 /* Printable / Save-as-PDF Schedule H1 register (browser print dialog offers Save as PDF) */
@@ -985,8 +1002,43 @@ function h1Report(R, pdf) {
 }
 
 /* ================= SETTINGS ================= */
+/* Password screen shown before Settings opens (re-locks each time you leave Settings). */
+function settingsLockScreen(q) {
+  setTop('Settings & data');
+  $('page').innerHTML = `<div class="card" style="max-width:420px;margin:30px auto;text-align:center">
+    <div style="font-size:34px">🔒</div><h2 style="margin:6px 0">Settings are locked</h2>
+    <p class="muted small" style="margin-bottom:14px">Enter the Settings password to open this screen.</p>
+    <input class="f" type="password" id="slPw" placeholder="Settings password" autocomplete="current-password">
+    <div id="slMsg" class="small neg" style="margin:8px 0;min-height:18px"></div>
+    <button class="btn pri" id="slGo" style="width:100%">Unlock</button>
+    <p class="muted small" style="margin-top:12px"><a href="#" id="slForgot">Forgot the Settings password?</a></p></div>`;
+  const tryUnlock = async () => {
+    if (await License.checkSettingsPw($('slPw').value)) { SETTINGS_OK = true; PAGES.settings(q); }
+    else { $('slMsg').textContent = 'Wrong password.'; $('slPw').select(); }
+  };
+  $('slGo').onclick = tryUnlock;
+  $('slPw').onkeydown = e => { if (e.key === 'Enter') tryUnlock(); };
+  $('slPw').focus();
+  $('slForgot').onclick = e => {
+    e.preventDefault();
+    $('page').querySelector('.card').innerHTML = `<div style="font-size:34px">🔑</div><h2 style="margin:6px 0">Reset Settings password</h2>
+      <p class="muted small" style="margin-bottom:12px">Ask your provider for a password-reset code${LIC.info ? ' for <b>' + esc(LIC.info.shop) + '</b>' : ''}, then paste it here. It clears the Settings (and app) password.</p>
+      <textarea class="f" id="slReset" rows="3" placeholder="Paste the reset code" autocomplete="off"></textarea>
+      <div id="slMsg2" class="small" style="margin:8px 0;min-height:18px"></div>
+      <button class="btn pri" id="slResetGo" style="width:100%">Clear password</button>
+      <p class="muted small" style="margin-top:12px"><a href="#" id="slBack">Back</a></p>`;
+    $('slBack').onclick = ev => { ev.preventDefault(); settingsLockScreen(q); };
+    $('slResetGo').onclick = async () => {
+      $('slMsg2').innerHTML = '<span class="spin"></span> Checking…';
+      try { await License.resetPasswordWithCode($('slReset').value); $('slMsg2').innerHTML = '<span class="pos">Cleared. Opening Settings…</span>'; SETTINGS_OK = true; setTimeout(() => PAGES.settings(q), 700); }
+      catch (err) { $('slMsg2').innerHTML = '<span class="neg">' + esc(err.message) + '</span>'; }
+    };
+    $('slReset').focus();
+  };
+}
 PAGES.settings = q => {
   setTop('Settings & data');
+  if (License.hasSettingsPw() && !SETTINGS_OK) return settingsLockScreen(q);
   const g = k => esc(DB.getSetting(k, '') || '');
   const L = LIC.info, dl = LIC.daysLeft();
   const licStatus = LIC.readOnly ? `<span class="pill bad">Expired ${esc(DB.showDate(L.exp))}</span>` : L ? `<span class="pill ${dl <= 15 ? 'warn' : 'ok'}">${dl} day${dl === 1 ? '' : 's'} left · ends ${esc(DB.showDate(L.exp))}</span>` : '';
@@ -997,7 +1049,12 @@ PAGES.settings = q => {
     <div style="border-top:1px solid var(--line);padding-top:10px">
       <label class="l">App password (locks the app on this device each time it opens)</label>
       <div class="row-flex">${License.hasPassword() ? '<span class="pill ok">Password is on</span><button class="btn" id="sPwChange">Change</button><button class="btn bad" id="sPwOff">Remove</button>' : '<button class="btn pri" id="sPwSet">Set a password</button>'}</div>
-      <p class="muted small" style="margin-top:8px">The password locks the screen so no one else can open the app or see the data on this device. It does not hide the program code itself.</p></div></div>
+      <p class="muted small" style="margin-top:8px">The password locks the screen so no one else can open the app or see the data on this device. It does not hide the program code itself.</p>
+    </div>
+    <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+      <label class="l">Settings password (asks for a password before this Settings screen opens)</label>
+      <div class="row-flex">${License.hasSettingsPw() ? '<span class="pill ok">Settings lock is on</span><button class="btn" id="sSetPwChange">Change</button><button class="btn bad" id="sSetPwOff">Remove</button>' : '<button class="btn pri" id="sSetPwSet">Lock Settings with a password</button>'}</div>
+      <p class="muted small" style="margin-top:8px">Use this so shop staff can bill and scan, but only you can open Settings (API keys, sync, data). It re-locks every time you leave Settings. If you forget it, your provider's reset code clears it.</p></div></div>
   <div class="card" id="sec-ai"><h2>✨ Automatic bill reading</h2>
     <p class="small" style="margin-top:0">Choose which AI reads your bills. <b>Claude</b> is the most accurate (recommended); <b>Gemini</b> is free but misreads dense bills more often.</p>
     <div class="fields" style="margin-top:10px"><div style="grid-column:1/-1"><label class="l">Reader</label>
@@ -1035,13 +1092,6 @@ PAGES.settings = q => {
     </div>
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
     <p class="muted small">Browser note: OpenAI may block direct browser calls (then it needs a small proxy). Claude works direct from the browser.</p></div>
-
-  <div class="card" id="sec-h1"><h2>💊 Schedule H1 drugs</h2>
-    <p class="small" style="margin-top:0">When you enter a product whose name matches this list, the bill shows a red <b>H1</b> mark — a reminder to keep the prescription and fill the H1 register. This is a <b>starter list for convenience, not legal advice</b>: verify it against the current Schedule H1 and edit it to match what you stock.</p>
-    <div class="row-flex" style="margin:8px 0"><input class="f grow" id="h1Add" placeholder="Add a drug or brand, e.g. CEFUROXIME" autocomplete="off"><button class="btn pri" id="h1AddBtn">Add</button></div>
-    <div id="h1Chips" class="h1chips"></div>
-    <p class="muted small" style="margin-top:8px">On any bill line you can also tap <b>+H1</b> to flag a product that is not in this list, or <b>Mark not H1</b> to remove the mark — those apply to that exact product name.</p>
-    <div class="row-flex" style="margin-top:6px"><a class="btn" href="#/h1report">💊 Open the H1 register report</a></div></div>
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
@@ -1117,17 +1167,6 @@ PAGES.settings = q => {
       else { let m = r.status + ''; try { m = (await r.json()).error.message; } catch (e) {} $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(m) + '</span>'; }
     } catch (e) { $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(e.message) + '</span>'; }
   };
-  if ($('h1Chips')) {
-    const drawH1 = () => {
-      const words = (window.H1 ? H1.wordList() : []).slice().sort();
-      $('h1Chips').innerHTML = words.length ? words.map(w => `<span class="h1chip">${esc(w)} <button data-h1del="${esc(w)}" title="Remove">✕</button></span>`).join('') : '<span class="muted small">List is empty — add the drugs you want flagged.</span>';
-      $('h1Chips').querySelectorAll('[data-h1del]').forEach(b => b.onclick = async () => { await H1.removeWord(b.dataset.h1del); drawH1(); });
-    };
-    drawH1();
-    const addH1 = async () => { const v = $('h1Add').value.trim(); if (!v) return; await H1.addWord(v); $('h1Add').value = ''; drawH1(); toast('Added to the H1 list'); };
-    $('h1AddBtn').onclick = addH1;
-    $('h1Add').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addH1(); } };
-  }
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
   $('syMake').onclick = () => { $('syShop').value = 'shop_' + Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b => b.toString(36)).join('').slice(0, 24); };
   $('syConnect').onclick = async () => {
@@ -1156,6 +1195,9 @@ PAGES.settings = q => {
   if ($('sPwSet')) $('sPwSet').onclick = () => passwordDialog(false);
   if ($('sPwChange')) $('sPwChange').onclick = () => passwordDialog(true);
   if ($('sPwOff')) $('sPwOff').onclick = async () => { if (await ask('Remove password', 'Remove the app password? The app will open without asking.', 'Remove', true)) { await License.setPassword(''); toast('Password removed'); render(); } };
+  if ($('sSetPwSet')) $('sSetPwSet').onclick = () => passwordDialog(false, 'settings');
+  if ($('sSetPwChange')) $('sSetPwChange').onclick = () => passwordDialog(true, 'settings');
+  if ($('sSetPwOff')) $('sSetPwOff').onclick = async () => { if (!await License.checkSettingsPw(prompt('Enter the current Settings password to remove it') || '')) return toast('Wrong password'); if (await ask('Remove Settings lock', 'Stop asking for a password before Settings opens?', 'Remove', true)) { await License.setSettingsPw(''); toast('Settings lock removed'); render(); } };
   $('sZero').value = DB.getSetting('zeroGstAs', 'NIL') || 'NIL';
   (function(){ const imp = DB.getSetting('imports', []); const el = $('impHist'); if (!el) return;
     el.innerHTML = imp.length ? '📄 Imported files (duplicates are skipped): ' + imp.map(i => esc(i.name)).join(', ') + ' <a href="#" id="impClr">Allow re-import</a>' : 'No Excel files imported yet. Importing adds to your data; the same file is skipped.';
@@ -1238,20 +1280,24 @@ function updateSyncDot() {
   const [c, t] = on ? (map[s.state] || map.connecting) : map.off;
   el.innerHTML = on ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c};margin-right:6px"></span>${t}` : '';
 }
-function passwordDialog(change) {
-  modal(`<h3>${change ? 'Change' : 'Set'} app password <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+function passwordDialog(change, which) {
+  const settings = which === 'settings';
+  const label = settings ? 'Settings password' : 'app password';
+  const check = settings ? License.checkSettingsPw : License.checkPassword;
+  const set = settings ? License.setSettingsPw : License.setPassword;
+  modal(`<h3>${change ? 'Change' : 'Set'} ${label} <button class="btn sm x" onclick="closeModal()">✕</button></h3>
     ${change ? '<label class="l">Current password</label><input class="f" type="password" id="pwOld" autocomplete="off"><div style="height:8px"></div>' : ''}
     <label class="l">New password</label><input class="f" type="password" id="pwNew" autocomplete="off">
     <label class="l" style="margin-top:8px">Repeat new password</label><input class="f" type="password" id="pwNew2" autocomplete="off">
     <div id="pwMsg" class="small neg" style="margin:8px 0;min-height:18px"></div>
     <div class="row-flex" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="pwSave">Save</button></div>
-    <p class="muted small">If the password is forgotten, it can only be cleared by restoring a backup on a fresh install. Keep a backup.</p>`);
+    <p class="muted small">If it is forgotten, your provider's reset code clears it${settings ? '' : ', or restore a backup on a fresh install'}. Keep a backup.</p>`);
   $('pwSave').onclick = async () => {
-    if (change && !await License.checkPassword($('pwOld').value)) return $('pwMsg').textContent = 'Current password is wrong.';
+    if (change && !await check($('pwOld').value)) return $('pwMsg').textContent = 'Current password is wrong.';
     const a = $('pwNew').value, b = $('pwNew2').value;
     if (a.length < 4) return $('pwMsg').textContent = 'Use at least 4 characters.';
     if (a !== b) return $('pwMsg').textContent = 'The two passwords do not match.';
-    await License.setPassword(a); closeModal(); toast('Password saved'); render();
+    await set(a); if (settings) SETTINGS_OK = true; closeModal(); toast('Password saved'); render();
   };
 }
 /* Show a refresh banner when a newer version has been deployed to the same link */

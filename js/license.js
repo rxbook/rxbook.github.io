@@ -67,10 +67,15 @@ async function resetPasswordWithCode(code) {
   if (LIC.info && DB.normKey(p.shop) !== DB.normKey(LIC.info.shop)) throw new Error('This reset code is for “' + p.shop + '”, not for this shop.');
   if (p.exp < DB.todayISO()) throw new Error('This reset code has expired. Ask for a fresh one.');
   await DB.setSetting('lockHash', null);
+  await DB.setSetting('setHash', null);              // the same reset code also clears the Settings-tab password
   return p;
 }
 async function checkPassword(pw) { const h = DB.getSetting('lockHash', null); if (!h) return true; const r = await pbkdf2(pw, h.salt); return r.hash === h.hash; }
 const hasPassword = () => !!DB.getSetting('lockHash', null);
+/* ---------- Settings-tab password (locks only the Settings screen) ---------- */
+async function setSettingsPw(pw) { await DB.setSetting('setHash', pw ? await pbkdf2(pw) : null); }
+async function checkSettingsPw(pw) { const h = DB.getSetting('setHash', null); if (!h) return true; const r = await pbkdf2(pw, h.salt); return r.hash === h.hash; }
+const hasSettingsPw = () => !!DB.getSetting('setHash', null);
 
 /* ---------- full-screen gates ---------- */
 function gateHTML(inner) {
@@ -165,5 +170,5 @@ async function licenseStart() {
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, licenseStart, licenseBanner, guardWrite, renewDialog, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, setSettingsPw, checkSettingsPw, hasSettingsPw, resetPasswordWithCode, licenseStart, licenseBanner, guardWrite, renewDialog, LICENSE_PUBKEY };
 window.renewDialog = renewDialog;
