@@ -1,6 +1,19 @@
 /* Bill reading with Google Gemini (free tier) + bill images from a Google Drive folder. */
 'use strict';
 
+/* ===================== Managed reader (owner-run private service) =====================
+   When the owner runs the bill-reader service (a Cloudflare Worker), set AI_PROXY_URL
+   to its web address below. In that "managed" mode:
+     - the app sends each bill to the Worker, which holds the real AI key and reads it;
+     - shops never enter, see, or need any AI key, model or provider;
+     - the owner changes the key or model in ONE place (the Worker) and every shop's
+       app uses the new one immediately, with no app update.
+   Leave AI_PROXY_URL empty to keep the old mode where each shop enters its own key.
+   AI_PROXY_TOKEN must match the APP_TOKEN secret you set on the Worker. */
+const AI_PROXY_URL = '';                       // e.g. 'https://pharmacy-bill-reader.YOURNAME.workers.dev'
+const AI_PROXY_TOKEN = 'CHANGE-ME-pb-reader';  // must equal APP_TOKEN on the Worker
+const managed = () => /^https?:\/\/\S+/.test(AI_PROXY_URL);   // use an https:// URL in production
+
 const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash';
 /* try the stronger model first (reads dense bill tables better), then the lite one */
 const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
@@ -303,6 +316,28 @@ async function readOpenAI(blobs) {
   return normaliseBill(parseBillJson(t));
 }
 
+/* Managed mode: send the bill images to the owner's Worker, which holds the key and reads
+   the bill. The Worker returns the raw bill JSON (as text); matching against THIS shop's
+   own stock/distributors still happens here in normaliseBill, so no shop data leaves. */
+async function readProxy(blobs) {
+  const images = [];
+  for (const b of [].concat(blobs)) { const p = await prepareImage(b); images.push({ mime: p.mime, data: p.data }); }
+  let res;
+  try {
+    res = await fetch(AI_PROXY_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: AI_PROXY_TOKEN, images }) });
+  } catch (e) { throw new Error('Could not reach the bill reader. Check the internet connection and try again.'); }
+  if (!res.ok) {
+    let m = res.status + ''; try { m = (await res.json()).error || m; } catch (e) {}
+    if (res.status === 429) throw new Error('The bill reader is busy right now. Wait a minute and try again.');
+    if (res.status === 401 || res.status === 403) throw new Error('This app is not allowed to use the bill reader. Please contact your provider.');
+    throw new Error('Bill reader error: ' + m);
+  }
+  let j; try { j = await res.json(); } catch (e) { throw new Error('The bill reader sent a bad response.'); }
+  const text = j.text || (j.bill ? JSON.stringify(j.bill) : '');
+  if (!text) throw new Error('The bill reader could not read this image. Try a clearer photo.');
+  return normaliseBill(parseBillJson(text));
+}
+
 async function readBillWith(provider, blobs) {
   if (provider === 'claude') return readClaude(blobs);
   if (provider === 'openai') return readOpenAI(blobs);
@@ -311,6 +346,7 @@ async function readBillWith(provider, blobs) {
 /* Which reader to use for uploads/scans: the one the shop chose, else Claude when a key is
    present (most accurate), else OpenAI, else Gemini (free). */
 function activeProvider() {
+  if (managed()) return 'proxy';
   const saved = DB.getSetting('aiProvider', '');
   const has = { gemini: DB.getSetting('geminiKey', ''), claude: DB.getSetting('claudeKey', ''), openai: DB.getSetting('openaiKey', '') };
   if (saved && has[saved]) return saved;
@@ -318,12 +354,12 @@ function activeProvider() {
   if (has.openai) return 'openai';
   return 'gemini';
 }
-function readAuto(blobs) { return readBillWith(activeProvider(), blobs); }
-function anyAIKey() { return !!(DB.getSetting('claudeKey', '') || DB.getSetting('openaiKey', '') || DB.getSetting('geminiKey', '')); }
+function readAuto(blobs) { if (managed()) return readProxy(blobs); return readBillWith(activeProvider(), blobs); }
+function anyAIKey() { if (managed()) return true; return !!(DB.getSetting('claudeKey', '') || DB.getSetting('openaiKey', '') || DB.getSetting('geminiKey', '')); }
 const PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', keySetting: 'geminiKey', modelSetting: 'geminiModel', def: GEMINI_DEFAULT_MODEL, free: true },
   { id: 'claude', name: 'Anthropic Claude', keySetting: 'claudeKey', modelSetting: 'claudeModel', def: CLAUDE_DEFAULT_MODEL },
   { id: 'openai', name: 'OpenAI GPT', keySetting: 'openaiKey', modelSetting: 'openaiModel', def: OPENAI_DEFAULT_MODEL },
 ];
 
-window.AI = { readBill, readBillWith, readAuto, activeProvider, anyAIKey, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };
+window.AI = { readBill, readBillWith, readAuto, readProxy, managed, activeProvider, anyAIKey, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };

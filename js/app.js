@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v38';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v39';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -48,7 +48,7 @@ const NAV = [
 ];
 function renderNav() {
   const cur = route().page, waiting = DB.D.inbox.filter(x => x.status === 'ready').length;
-  $('nav').innerHTML = NAV.map(n => n[0] === 'grp' ? `<div class="grp">${n[1]}</div>` :
+  $('nav').innerHTML = NAV.filter(n => !(n[0] === 'compare' && AI.managed())).map(n => n[0] === 'grp' ? `<div class="grp">${n[1]}</div>` :
     `<a href="#/${n[0]}" class="${cur === n[0] ? 'on' : ''}"><span class="ic">${n[2]}</span>${n[1]}${n[0] === 'scan' && waiting ? `<span class="cnt">${waiting}</span>` : ''}</a>`).join('');
   $('shopName').textContent = DB.getSetting('shopName', '') || 'Pharmacy Bill';
   updateSyncDot();
@@ -145,7 +145,7 @@ PAGES.dashboard = () => {
 /* ================= SCAN BILLS (inbox) ================= */
 let READING = false;
 /* name of the reader the shop is actually using (Claude / Gemini / OpenAI) */
-function aiName() { const p = AI.PROVIDERS.find(p => p.id === AI.activeProvider()); return p ? p.name : 'the AI'; }
+function aiName() { if (AI.managed()) return 'the bill reader'; const p = AI.PROVIDERS.find(p => p.id === AI.activeProvider()); return p ? p.name : 'the AI'; }
 PAGES.scan = () => {
   setTop('Scan bills', `<button class="btn" id="readAll">✨ <span class="lbl">Read all new</span></button>`);
   const hasKey = AI.anyAIKey(), prov = AI.activeProvider(), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
@@ -1005,15 +1005,8 @@ PAGES.settings = q => {
   const g = k => esc(DB.getSetting(k, '') || '');
   const L = LIC.info, dl = LIC.daysLeft();
   const licStatus = LIC.readOnly ? `<span class="pill bad">Expired ${esc(DB.showDate(L.exp))}</span>` : L ? `<span class="pill ${dl <= 15 ? 'warn' : 'ok'}">${dl} day${dl === 1 ? '' : 's'} left · ends ${esc(DB.showDate(L.exp))}</span>` : '';
-  $('page').innerHTML = `
-  <div class="card"><h2>🔐 Licence &amp; security</h2>
-    <div class="row-flex" style="margin-bottom:10px"><div class="grow"><b>${esc(L ? L.shop : '')}</b> ${licStatus}<div class="muted small">${L && L.plan ? 'Plan: ' + esc(L.plan) + ' · ' : ''}${L && L.activatedAt ? 'Activated ' + esc(L.activatedAt.slice(0, 10)) : ''}</div></div>
-      <button class="btn pri" id="sRenew">Enter renewal code</button></div>
-    <div style="border-top:1px solid var(--line);padding-top:10px">
-      <label class="l">App password (locks the app on this device each time it opens)</label>
-      <div class="row-flex">${License.hasPassword() ? '<span class="pill ok">Password is on</span><button class="btn" id="sPwChange">Change</button><button class="btn bad" id="sPwOff">Remove</button>' : '<button class="btn pri" id="sPwSet">Set a password</button>'}</div>
-      <p class="muted small" style="margin-top:8px">The password locks the screen so no one else can open the app or see the data on this device. It does not hide the program code itself.</p>
-    </div></div>
+  // In managed mode the owner's reader service holds the key, so shops see no AI setup at all.
+  const aiCards = AI.managed() ? '' : `
   <div class="card" id="sec-ai"><h2>✨ Automatic bill reading</h2>
     <p class="small" style="margin-top:0">Choose which AI reads your bills. <b>Claude</b> is the most accurate (recommended); <b>Gemini</b> is free but misreads dense bills more often.</p>
     <div class="fields" style="margin-top:10px"><div style="grid-column:1/-1"><label class="l">Reader</label>
@@ -1050,7 +1043,17 @@ PAGES.settings = q => {
       <div><label class="l">OpenAI model</label><input class="f" id="sOpenaiModel" value="${g('openaiModel') || AI.OPENAI_DEFAULT_MODEL}"></div>
     </div>
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
-    <p class="muted small">Browser note: OpenAI may block direct browser calls (then it needs a small proxy). Claude works direct from the browser.</p></div>
+    <p class="muted small">Browser note: OpenAI may block direct browser calls (then it needs a small proxy). Claude works direct from the browser.</p></div>`;
+  $('page').innerHTML = `
+  <div class="card"><h2>🔐 Licence &amp; security</h2>
+    <div class="row-flex" style="margin-bottom:10px"><div class="grow"><b>${esc(L ? L.shop : '')}</b> ${licStatus}<div class="muted small">${L && L.plan ? 'Plan: ' + esc(L.plan) + ' · ' : ''}${L && L.activatedAt ? 'Activated ' + esc(L.activatedAt.slice(0, 10)) : ''}</div></div>
+      <button class="btn pri" id="sRenew">Enter renewal code</button></div>
+    <div style="border-top:1px solid var(--line);padding-top:10px">
+      <label class="l">App password (locks the app on this device each time it opens)</label>
+      <div class="row-flex">${License.hasPassword() ? '<span class="pill ok">Password is on</span><button class="btn" id="sPwChange">Change</button><button class="btn bad" id="sPwOff">Remove</button>' : '<button class="btn pri" id="sPwSet">Set a password</button>'}</div>
+      <p class="muted small" style="margin-top:8px">The password locks the screen so no one else can open the app or see the data on this device. It does not hide the program code itself.</p>
+    </div></div>
+  ${aiCards}
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
@@ -1171,8 +1174,8 @@ PAGES.settings = q => {
     $('sClearImg').onclick = async () => { const im = await DB.imagesInfo(); if (!im.count) return toast('No bill photos stored'); if (await ask('Clear bill photos', 'Delete ' + im.count + ' stored bill photo(s) (' + (im.bytes / 1048576).toFixed(1) + ' MB)?\nAll bill DATA stays. Only the original pictures are removed.', 'Clear photos', true)) { await DB.clearImages(); toast('Bill photos cleared'); showStorage(); } };
   }
   if (q.get('s') === 'drive') setTimeout(() => $('sec-drive').scrollIntoView({ behavior: 'smooth' }), 50);
-  $('sKeySave').onclick = async () => { await DB.setSetting('geminiKey', $('sKey').value.trim()); await DB.setSetting('geminiModel', $('sModel').value.trim()); toast('Saved'); };
-  $('sKeyTest').onclick = async () => {
+  if ($('sKeySave')) $('sKeySave').onclick = async () => { await DB.setSetting('geminiKey', $('sKey').value.trim()); await DB.setSetting('geminiModel', $('sModel').value.trim()); toast('Saved'); };
+  if ($('sKeyTest')) $('sKeyTest').onclick = async () => {
     await DB.setSetting('geminiKey', $('sKey').value.trim()); await DB.setSetting('geminiModel', $('sModel').value.trim());
     $('sKeyMsg').innerHTML = '<span class="spin"></span> Testing…';
     try {

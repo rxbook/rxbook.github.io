@@ -1,0 +1,15 @@
+name = "pharmacy-bill-reader"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# Non-secret settings. Change MODEL/PROVIDER here any time and redeploy, or edit
+# them in the Cloudflare dashboard (Workers & Pages → your Worker → Settings → Variables).
+[vars]
+PROVIDER = "claude"
+MODEL = "claude-haiku-5-5"
+# Set this to your app's web address once you know it, e.g.
+# ALLOWED_ORIGIN = "https://shantanubhoumik66-afk.github.io"
+
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put AI_KEY
+#   npx wrangler secret put APP_TOKEN
