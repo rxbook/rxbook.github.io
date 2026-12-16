@@ -5,7 +5,7 @@
 
 function scannerAvailable() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext); }
 
-/* grayscale + gentle contrast so the bill reads like a scan (helps the AI and the eye) */
+/* grayscale + gentle contrast so the bill reads like a scan (helps the reader and the eye) */
 function enhanceDoc(ctx, w, h) {
   try {
     const im = ctx.getImageData(0, 0, w, h), d = im.data, contrast = 1.3, bright = -12;

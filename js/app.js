@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v39';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v40';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -100,7 +100,7 @@ PAGES.dashboard = () => {
     $('page').innerHTML = `<div class="card" style="max-width:720px"><h2>Welcome 👋</h2>
       <p>Start by importing your existing Excel workbook (<b>PHARMACY_BILL.xlsm</b>). All distributors, bills, stock and adjustments are copied into this app. The file stays on this device.</p>
       <div class="row-flex"><button class="btn pri" id="dImp">⬆ Import Excel workbook</button><button class="btn" onclick="go('settings')">Settings</button></div>
-      <p class="muted small" style="margin-top:14px">Then add your free Gemini key in Settings so bills are read automatically.</p></div>`;
+      <p class="muted small" style="margin-top:14px">${AI.managed() ? 'Then just upload or scan your bills — they are read and filled in automatically.' : 'Then add your reading key in Settings so bills are read automatically.'}</p></div>`;
     $('dImp').onclick = importExcelFlow; return;
   }
   const st = DB.stock().rows, now = new Date(), ym = now.getFullYear() * 100 + now.getMonth() + 1;
@@ -153,7 +153,7 @@ PAGES.scan = () => {
   const st = x => ({ new: '<span class="pill">New</span>', reading: '<span class="pill info"><span class="spin"></span> Reading…</span>', ready: '<span class="pill ok">Ready to check</span>',
     saved: '<span class="pill">Saved</span>', error: '<span class="pill bad">Error</span>', skipped: '<span class="pill">Skipped</span>' }[x.status] || '');
   $('page').innerHTML = `
-    ${hasKey ? '' : `<div class="note warn">Add a Claude (most accurate) or free Gemini API key in <a href="#/settings">Settings</a> so bills can be read automatically. You can still add images now.</div>`}
+    ${hasKey ? '' : `<div class="note warn">Add a reading key in <a href="#/settings">Settings</a> so bills can be read automatically. You can still add images now.</div>`}
     <div class="sources">
       <div class="src" id="sDrive"><div class="big">🗂️</div><b>Google Drive folder</b><span class="muted small">${hasDrive ? 'Check the bills folder for new images' : 'Connect a folder in Settings'}</span></div>
       <div class="src" id="sUp"><div class="big">⬆</div><b>Upload images / PDF</b><span class="muted small">One file per bill, or pages of one bill</span></div>
@@ -170,7 +170,7 @@ PAGES.scan = () => {
           ${['new', 'error'].includes(x.status) ? `<button class="btn sm" data-act="read">✨ Read</button><button class="btn sm" data-act="manual">Type it</button>` : ''}
           <button class="btn sm" data-act="menu" title="More">⋯</button></div></div>`).join('') : '<div class="empty">No bills yet. Add bill photos from Google Drive, upload them, or take a photo.</div>'}
     </div>
-    <p class="muted small">Reading with <b>${esc(aiName())}</b>. Each bill is one request. Nothing is saved to stock until you press <b>Save bill</b>.${prov === 'gemini' ? ' On the Gemini free tier, if it says the limit is reached, wait a minute.' : ''}</p>`;
+    <p class="muted small">Reading with <b>${esc(aiName())}</b>. Nothing is saved to stock until you press <b>Save bill</b>.${prov === 'gemini' ? ' On the free tier, if it says the limit is reached, wait a minute.' : ''}</p>`;
   document.querySelectorAll('[data-thumb]').forEach(async el => { const id = el.dataset.thumb; if (!id) return; const im = await DB.getImage(id); if (im && /^image\//.test(im.blob.type)) el.outerHTML = `<img class="thumb" src="${URL.createObjectURL(im.blob)}" alt="">`; });
   $('sDrive').onclick = () => hasDrive ? checkDrive(true) : go('settings', { s: 'drive' });
   $('sUp').onclick = () => addUploads(false);
@@ -330,7 +330,7 @@ function drawBill() {
   let notes = '';
   if (BE.fromAI) {
     const qfix = BE.lines.filter(l => l.autofix === 'qty').length, gfix = BE.lines.filter(l => l.autofix === 'gst').length;
-    notes += `<div class="note">✨ Read by the AI and checked against the bill. Each line shows <b>✓</b> when its Rate × Qty matches the printed amount, or <b>⚠</b> when it doesn't — fix the ⚠ lines against the image on the right, then press <b>Save bill</b>.</div>`;
+    notes += `<div class="note">✨ Read from the bill and checked against it. Each line shows <b>✓</b> when its Rate × Qty matches the printed amount, or <b>⚠</b> when it doesn't — fix the ⚠ lines against the image on the right, then press <b>Save bill</b>.</div>`;
     if (qfix) notes += `<div class="note ok">✓ Corrected the <b>Quantity</b> on ${qfix} line(s) that was read with a wrong decimal (e.g. 50 → 5) so it matches the printed amount. Please confirm against the bill.</div>`;
     if (gfix) notes += `<div class="note ok">✓ Adjusted the GST slab on ${gfix} line(s) so they tally with the printed amount.</div>`;
   }
@@ -624,7 +624,7 @@ PAGES.purchases = q => {
       <div class="chips" style="margin-top:10px">${[['This month', 0], ['Last month', 1], ['This year', 'y'], ['All', 'a']].map(([t, v]) => `<button class="chip" data-p="${v}">${t}</button>`).join('')}</div></div>
     <div class="note">${rows.length.toLocaleString('en-IN')} bill${rows.length === 1 ? '' : 's'}${from || to ? ' from ' + (DB.showDate(from) || 'start') + ' to ' + (DB.showDate(to) || 'today') : ''} · total ${money(total)}</div>
     ${table('pu', [{ h: 'Invoice Date', f: b => esc(DB.showDate(b.date)) }, { h: 'Distributor Name', f: b => esc(b.distributor) }, { h: 'Invoice No', f: b => esc(b.invoiceNo) }, { h: 'Items', n: 1, f: b => b.lines.length },
-      { h: 'Total Bill Value', n: 1, f: b => money(b.total) }, { h: '', f: b => b.lines.some(l => l.source === 'ai') ? '<span class="pill info">✨ AI</span>' : '' }], rows,
+      { h: 'Total Bill Value', n: 1, f: b => money(b.total) }, { h: '', f: b => b.lines.some(l => l.source === 'ai') ? '<span class="pill info">✨ Auto</span>' : '' }], rows,
       { click: 1, foot: ['TOTAL', rows.length + ' bills', '', rows.reduce((a, b) => a + b.lines.length, 0), money(total), ''], empty: 'No bills in this period.' })}`;
   const upd = () => go('purchases', Object.fromEntries(Object.entries({ from: $('pF').value, to: $('pT').value, s: $('pS').value }).filter(x => x[1])));
   $('pF').onchange = upd; $('pT').onchange = upd; $('pS').onchange = upd;
