@@ -122,6 +122,8 @@ table.lines .netc{text-align:right;font-weight:600;padding-right:8px}
 .h1add{border:1px dashed var(--line);background:none;color:var(--mute);font-size:10px;border-radius:5px;padding:1px 5px;cursor:pointer;opacity:.6}
 .h1add:hover{opacity:1;border-color:var(--bad);color:var(--bad)}
 .h1note{color:var(--bad);font-weight:600}
+.req{color:var(--bad);font-weight:700}
+.f.needreq{border-color:var(--bad)!important;background:var(--bad-soft)}
 .h1btn{border:0;background:none;color:var(--pri);cursor:pointer;font-size:11.5px;text-decoration:underline;padding:0}
 table.lines tr.h1row td{box-shadow:inset 3px 0 0 var(--bad)}
 .h1chips{display:flex;flex-wrap:wrap;gap:6px;max-height:240px;overflow:auto}

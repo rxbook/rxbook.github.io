@@ -93,11 +93,12 @@ function drawSale() {
     <div class="card"><div class="fields">
       <div><label class="l">Patient Name *</label><input class="f" id="siP" value="${esc(SI.patient)}" list="patList" autocomplete="off"><datalist id="patList">${[...new Set(DB.D.sales.map(s => s.patient).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <div><label class="l">Address</label><input class="f" id="siA" value="${esc(SI.address)}"></div>
-      <div><label class="l">Doctor Name</label><input class="f" id="siD" value="${esc(SI.doctor)}" list="docList" autocomplete="off"><datalist id="docList">${[...new Set(DB.D.sales.map(s => s.doctor).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div><label class="l" id="siDLbl">Doctor Name</label><input class="f" id="siD" value="${esc(SI.doctor)}" list="docList" autocomplete="off"><datalist id="docList">${[...new Set(DB.D.sales.map(s => s.doctor).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <div><label class="l">Dr. Register No</label><input class="f" id="siR" value="${esc(SI.drReg)}"></div>
       <div><label class="l">Invoice No</label><input class="f" id="siN" value="${esc(SI.invoiceNo)}" ${SI.editInv ? 'readonly' : ''}></div>
       <div><label class="l">Invoice Date</label><input class="f" type="date" id="siT" value="${esc(SI.date)}"></div>
     </div></div>
+    <div class="note warn" id="siH1note" style="display:none">⚠ This sale includes a <b>Schedule H1 drug</b>. Enter the prescribing <b>Doctor Name</b> (and Dr. Register No.) before saving, and keep the prescription for the H1 register.</div>
     <div class="card" style="padding:10px">
       <div class="tw lines-w"><table class="t lines"><thead><tr><th>Sr</th>${SCOLS.map(c => `<th class="${c[3] ? 'n' : ''}" style="min-width:${c[4]}px">${c[1]}</th>`).join('')}<th class="n" style="min-width:90px">Net Amount</th><th></th></tr></thead><tbody id="siBody"></tbody></table></div>
       <div class="row-flex" style="margin-top:10px"><button class="btn sm" id="siAdd">+ Add product</button><span class="muted small">Type 2+ letters of a medicine and pick the batch. Pack, then Strip Qty and/or Loose pieces.</span></div>
@@ -106,6 +107,7 @@ function drawSale() {
   drawSaleLines();
   const bind = (id, k) => $(id).oninput = e => { SI[k] = e.target.value; saveSaleDraft(); };
   bind('siP', 'patient'); bind('siA', 'address'); bind('siD', 'doctor'); bind('siR', 'drReg'); bind('siN', 'invoiceNo');
+  $('siD').addEventListener('input', updateSaleH1);
   $('siP').onchange = e => { // a returning patient: fill address and doctor from the last invoice
     const last = DB.D.sales.filter(s => DB.normKey(s.patient) === DB.normKey(e.target.value)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
     if (last) { if (!SI.address) SI.address = $('siA').value = last.address || ''; if (!SI.doctor) SI.doctor = $('siD').value = last.doctor || ''; if (!SI.drReg) SI.drReg = $('siR').value = last.drReg || ''; }
@@ -152,6 +154,15 @@ function drawSaleTotals() {
   $('siTot').innerHTML = `<table class="t" style="width:auto;min-width:260px"><tbody>
     <tr><td>Total Amount</td><td class="n">${money(t.total)}</td></tr><tr><td>GST Amount</td><td class="n">${money(t.gst)}</td></tr>
     <tr><td>Discount Amount</td><td class="n">${money(t.disc)}</td></tr><tr><td><b>NET AMOUNT</b></td><td class="n"><b style="font-size:17px">${money(t.net)}</b></td></tr></tbody></table>`;
+  updateSaleH1();
+}
+/* Does this invoice contain any Schedule H1 drug? If so the Doctor Name is required. */
+function saleHasH1() { return !!(window.H1 && SI.lines.some(l => l.item && H1.isH1(l.item))); }
+function updateSaleH1() {
+  const on = saleHasH1();
+  if ($('siH1note')) $('siH1note').style.display = on ? '' : 'none';
+  if ($('siDLbl')) $('siDLbl').innerHTML = 'Doctor Name' + (on ? ' <span class="req">*</span>' : '');
+  if ($('siD')) $('siD').classList.toggle('needreq', on && !String(SI.doctor || '').trim());
 }
 /* type medicine -> list of batches with stock (soonest expiry first) -> row filled */
 function pickBatch(i, txt) {
@@ -212,6 +223,10 @@ async function saveSale(print) {
   if (!pn) { toast('Enter the patient name first'); return $('siP').focus(); }
   const ls = SI.lines.filter(l => String(l.item).trim());
   if (!ls.length) return toast('There is nothing to save. Add at least one product.');
+  if (saleHasH1() && !String(SI.doctor || '').trim()) {
+    toast("This sale has a Schedule H1 drug — enter the prescribing Doctor's name first.", 5000);
+    const d = $('siD'); if (d) { d.classList.add('needreq'); d.focus(); } return;
+  }
   const need = new Map();
   for (let i = 0; i < SI.lines.length; i++) {
     const l = SI.lines[i]; if (!String(l.item).trim()) continue;
