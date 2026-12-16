@@ -322,9 +322,10 @@ async function readOpenAI(blobs) {
 async function readProxy(blobs) {
   const images = [];
   for (const b of [].concat(blobs)) { const p = await prepareImage(b); images.push({ mime: p.mime, data: p.data }); }
+  const licence = (window.License && License.scanToken) ? License.scanToken() : '';
   let res;
   try {
-    res = await fetch(AI_PROXY_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: AI_PROXY_TOKEN, images }) });
+    res = await fetch(AI_PROXY_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: AI_PROXY_TOKEN, licence, images }) });
   } catch (e) { throw new Error('Could not reach the bill reader. Check the internet connection and try again.'); }
   if (!res.ok) {
     let m = res.status + ''; try { m = (await res.json()).error || m; } catch (e) {}

@@ -20,7 +20,20 @@
        MODEL          e.g. "claude-haiku-5-5" (default) / "claude-sonnet-5-5"
        ALLOWED_ORIGIN your app's web address, e.g.
                       "https://shantanubhoumik66-afk.github.io"     [recommended]
+       REQUIRE_LICENCE "1" (default) to only read bills for shops whose signed
+                      licence has scanning switched on; "0" to allow any shop.
+       DEFAULT_SCAN_CAP a daily per-shop bill limit used when the licence sets
+                      none (0 = unlimited). Per-shop caps still need the SCANS
+                      KV namespace bound (see wrangler.toml).
+       LICENSE_PUBKEY (optional) override the built-in public key — testing only.
+     KV (optional, for daily caps):
+       SCANS          a KV namespace; without it, caps are skipped.
    ============================================================================ */
+
+// Public half of the licence signing key (SPKI, base64). The private half lives
+// only in the owner's licence generator and is never shipped. Shops cannot forge
+// a licence without it. MUST match LICENSE_PUBKEY in js/license.js.
+const LICENSE_PUBKEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3zh4+AziY7WOZQRA5ZfLUORoyxGpzPatxoKCEO6yvlKuL9zzfK3sdSm8CDaCksuZ8+Zp3hMbnrK3uWaD6hE6sA==';
 
 const PROMPT = `You read Indian pharmacy purchase bills (GST tax invoices from medicine distributors / wholesalers).
 The layout differs between distributors. Read EVERY product line of the table, top to bottom, including lines that continue on later pages.
@@ -67,6 +80,26 @@ export default {
     if (!images.length) return json({ error: 'no images' }, 400, cors);
     if (!env.AI_KEY) return json({ error: 'reader is not configured (no AI_KEY)' }, 500, cors);
 
+    // Per-shop scan entitlement: verify the shop's signed licence allows scanning.
+    // On by default; set REQUIRE_LICENCE="0" to let any shop read bills.
+    let payload = null;
+    if (String(env.REQUIRE_LICENCE ?? '1') !== '0') {
+      payload = await verifyLicence(body.licence || '', env);
+      if (!payload) return json({ error: 'scanning is not enabled for this shop' }, 403, cors);
+
+      // Optional daily cap, per shop. Needs the SCANS KV namespace bound.
+      const cap = Number(payload.scanCap) || Number(env.DEFAULT_SCAN_CAP) || 0;
+      if (cap > 0 && env.SCANS) {
+        const shopId = String(payload.id || payload.shop || 'shop');
+        const day = new Date().toISOString().slice(0, 10);          // UTC day
+        const key = 'scan:' + shopId + ':' + day;
+        const used = Number(await env.SCANS.get(key)) || 0;
+        if (used >= cap) return json({ error: 'daily scan limit reached for this shop', cap }, 429, cors);
+        // reserve this scan before the AI call; expire the counter after ~2 days
+        await env.SCANS.put(key, String(used + 1), { expirationTtl: 172800 });
+      }
+    }
+
     try {
       const provider = String(env.PROVIDER || 'claude').toLowerCase();
       const text = provider === 'gemini' ? await readGemini(images, env) : await readClaude(images, env);
@@ -76,6 +109,49 @@ export default {
     }
   },
 };
+
+/* Verify a licence code produced by the owner's generator.
+   Code = base64url(JSON payload) + "." + base64url(ECDSA P-256/SHA-256 signature).
+   Returns the payload object when the signature is valid, scanning is on, and the
+   licence has not expired; otherwise null. Mirrors parseCode() in js/license.js. */
+async function verifyLicence(code, env) {
+  try {
+    if (typeof code !== 'string' || code.indexOf('.') < 0) return null;
+    const [p, s] = code.split('.');
+    const payloadBytes = b64uToBytes(p);
+    const sig = b64uToBytes(s);
+    const payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+
+    const key = await crypto.subtle.importKey(
+      'spki', b64ToBytes(env.LICENSE_PUBKEY || LICENSE_PUBKEY),
+      { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']
+    );
+    const ok = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' }, key, sig,
+      new TextEncoder().encode(JSON.stringify(payload))
+    );
+    if (!ok) return null;
+
+    if (!payload.scan) return null;                                  // scanning not licensed
+    if (payload.exp) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (String(payload.exp) < today) return null;                  // expired
+    }
+    return payload;
+  } catch (e) { return null; }
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(String(b64));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64uToBytes(b64u) {
+  let b = String(b64u).replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  return b64ToBytes(b);
+}
 
 async function readClaude(images, env) {
   const model = env.MODEL || 'claude-haiku-5-5';

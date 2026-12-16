@@ -39,13 +39,18 @@ const LIC = {
   tampered() { const seen = DB.getSetting('lic_seen', ''); return seen && this.today() < seen; },
 };
 
+/* Does this shop's licence include bill scanning? (The Worker also verifies this server-side.) */
+function canScan() { return !!(LIC.info && LIC.info.scan) && !LIC.readOnly && !LIC.tampered(); }
+/* The signed licence code, sent to the reader service so it can verify the scan entitlement. */
+function scanToken() { return (LIC.info && LIC.info.code) || ''; }
+
 async function activate(code, { renew } = {}) {
   const p = await parseCode(code);
   if (renew && LIC.info && DB.normKey(p.shop) !== DB.normKey(LIC.info.shop))
     throw new Error('This code is for “' + p.shop + '”, not for this shop (' + LIC.info.shop + ').');
   if (LIC.expired() === false && LIC.info && !renew && DB.normKey(p.shop) !== DB.normKey(LIC.info.shop) && DB.D.purchases.length)
     throw new Error('This device already belongs to “' + LIC.info.shop + '”.');
-  const info = { shop: p.shop, exp: p.exp, iss: p.iss || '', id: p.id || '', plan: p.plan || '', activatedAt: new Date().toISOString(), code };
+  const info = { shop: p.shop, exp: p.exp, iss: p.iss || '', id: p.id || '', plan: p.plan || '', scan: !!p.scan, scanCap: Number(p.scanCap) || 0, activatedAt: new Date().toISOString(), code };
   await DB.setSetting('license', info);
   LIC.info = info;
   if (p.shop && !DB.getSetting('shopName')) await DB.setSetting('shopName', p.shop);
@@ -165,5 +170,5 @@ async function licenseStart() {
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, licenseStart, licenseBanner, guardWrite, renewDialog, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, LICENSE_PUBKEY };
 window.renewDialog = renewDialog;

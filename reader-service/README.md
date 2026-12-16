@@ -84,10 +84,40 @@ every shop's app sends bills to your Worker, and the whole AI section vanishes f
 - **New key** (rotate / replace): `npx wrangler secret put AI_KEY` again, or set it in the dashboard.
 - **Switch to Gemini**: set `PROVIDER` = `gemini` and `MODEL` = `gemini-3.5-flash`, and make `AI_KEY` a Gemini key.
 
+## Per-shop scanning (enforced)
+
+The Worker only reads bills for shops whose **signed licence has scanning switched on**.
+A shop can't fake this: the licence is signed with your private key (in your licence
+generator), and the Worker checks the signature with the matching public key built into it.
+Change nothing to use it — it's on by default (`REQUIRE_LICENCE = "1"`).
+
+- **Switch scanning on for a shop:** in your licence generator, tick **Enable automatic bill
+  scanning** before you Generate (and optionally set a **daily scan limit**). Send that code.
+  Shops with scanning off can still type bills in; they just can't auto-read.
+- **Turn it off / allow everyone:** set `REQUIRE_LICENCE` = `0` in `wrangler.toml` (or the
+  dashboard) and redeploy. Then any shop with the app token can scan.
+
+### Optional: daily per-shop caps
+
+To stop one shop running up your bill, give each licence a **daily scan limit** in the
+generator. Caps need a small Cloudflare KV store (free tier is plenty):
+
+```bash
+npx wrangler kv namespace create SCANS
+```
+
+It prints an `id`. Open `wrangler.toml`, uncomment the three `[[kv_namespaces]]` lines, paste
+the `id`, then `npx wrangler deploy`. Without this store, caps are simply ignored (unlimited).
+You can also set `DEFAULT_SCAN_CAP` (a fallback limit for licences that don't specify one).
+
+When a shop hits its limit the app shows "daily scan limit reached" and they can type bills in;
+the counter resets the next day.
+
 ## A note on security
 
 The app sends `APP_TOKEN` with each request. Because the app runs in the browser, a very
-technical person could read that token from the app and call the Worker directly. The real
-guard is **`ALLOWED_ORIGIN`** (only your app's web page is accepted) plus Cloudflare's built-in
-rate limits. If you ever want it fully locked (only paid, licensed shops can use it), tell me —
-I can make the Worker require each shop's signed licence instead of a shared token.
+technical person could read that token. That's why scanning is also tied to each shop's
+**signed licence** (above) and to **`ALLOWED_ORIGIN`** (only your app's web page is accepted),
+on top of Cloudflare's rate limits and your Anthropic account spend limit. A shop can't forge
+a licence, but could in theory share its own valid one — the daily caps and spend limit keep
+that contained.

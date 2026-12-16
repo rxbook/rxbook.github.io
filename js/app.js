@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v41';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v42';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -146,14 +146,29 @@ PAGES.dashboard = () => {
 let READING = false;
 /* neutral name shown to shops — the reading engine is never revealed */
 function aiName() { return 'the bill reader'; }
+/* True when bills can actually be read now. In managed (central) mode the shop
+   must also have scanning switched on in its signed licence; in direct-key mode
+   a key is enough. */
+function scanReady() {
+  if (!AI.anyAIKey()) return false;
+  if (AI.managed()) return !!(window.License && License.canScan && License.canScan());
+  return true;
+}
+/* The note to show when scanning can't run — tells an un-entitled shop apart
+   from one where reading simply isn't set up. */
+function scanBlockedMsg() {
+  if (AI.managed() && AI.anyAIKey() && !(window.License && License.canScan && License.canScan()))
+    return 'Automatic bill reading is not included in this shop’s plan. You can still upload or type bills in. To switch on reading, contact your provider.';
+  return 'Automatic reading is not switched on yet. You can still upload or scan bills and type them in; they will be read automatically once it is enabled.';
+}
 PAGES.scan = () => {
   setTop('Scan bills', `<button class="btn" id="readAll">✨ <span class="lbl">Read all new</span></button>`);
-  const hasKey = AI.anyAIKey(), prov = AI.activeProvider(), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
+  const hasKey = scanReady(), prov = AI.activeProvider(), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
   const q = DB.D.inbox.slice().sort((a, b) => (b.added || 0) - (a.added || 0));
   const st = x => ({ new: '<span class="pill">New</span>', reading: '<span class="pill info"><span class="spin"></span> Reading…</span>', ready: '<span class="pill ok">Ready to check</span>',
     saved: '<span class="pill">Saved</span>', error: '<span class="pill bad">Error</span>', skipped: '<span class="pill">Skipped</span>' }[x.status] || '');
   $('page').innerHTML = `
-    ${hasKey ? '' : `<div class="note warn">Automatic reading is not switched on yet. You can still upload or scan bills and type them in; they will be read automatically once it is enabled.</div>`}
+    ${hasKey ? '' : `<div class="note warn">${scanBlockedMsg()}</div>`}
     <div class="sources">
       <div class="src" id="sDrive"><div class="big">🗂️</div><b>Google Drive folder</b><span class="muted small">${hasDrive ? 'Check the bills folder for new images' : 'Connect a folder in Settings'}</span></div>
       <div class="src" id="sUp"><div class="big">⬆</div><b>Upload images / PDF</b><span class="muted small">One file per bill, or pages of one bill</span></div>
@@ -194,7 +209,7 @@ async function scanBillNow() {
   const img = await DB.putImage(id, blob, blob.name || 'Bill photo');
   const entry = { fileId: id, name: blob.name || 'Bill photo', source: 'upload', mime: blob.type || 'image/jpeg', imageId: img, pages: [img], status: 'new', added: Date.now() };
   await DB.putMany('inbox', [entry]);
-  if (!AI.anyAIKey()) { toast('Photo saved. Automatic reading is not switched on yet — open it from Scan bills and type it in.', 5000); return go('scan'); }
+  if (!scanReady()) { toast('Photo saved. ' + (AI.managed() && AI.anyAIKey() ? 'Automatic reading is not included in this shop’s plan — open it from Scan bills and type it in.' : 'Automatic reading is not switched on yet — open it from Scan bills and type it in.'), 5000); return go('scan'); }
   modal('<h3><span class="spin"></span> Reading the bill…</h3><p class="muted small">' + esc(aiName()) + ' is reading every line and matching the distributor. This takes a few seconds.</p>');
   let r; try { r = await readOne(entry); } catch (e) { r = { status: 'error', error: e.message }; }
   closeModal();
@@ -217,7 +232,7 @@ async function addUploads(camera) {
   }
   await DB.putMany('inbox', rows);
   render();
-  if (AI.anyAIKey() && await ask('Read now?', 'Read ' + rows.length + ' bill' + (rows.length > 1 ? 's' : '') + ' with ' + aiName() + ' now?', 'Read now')) readAllNew();
+  if (scanReady() && await ask('Read now?', 'Read ' + rows.length + ' bill' + (rows.length > 1 ? 's' : '') + ' with ' + aiName() + ' now?', 'Read now')) readAllNew();
 }
 async function checkDrive(interactive) {
   try {
@@ -226,7 +241,7 @@ async function checkDrive(interactive) {
     const known = new Set(DB.D.inbox.map(x => x.fileId));
     const fresh = files.filter(f => !known.has(f.id)).map(f => ({ fileId: f.id, name: f.name, source: 'drive', mime: f.mimeType, status: 'new', added: Date.parse(f.createdTime) || Date.now() }));
     if (fresh.length) { await DB.putMany('inbox', fresh); toast(fresh.length + ' new bill' + (fresh.length > 1 ? 's' : '') + ' found in Drive'); render();
-      if (DB.getSetting('autoRead') && AI.anyAIKey()) readAllNew(); }
+      if (DB.getSetting('autoRead') && scanReady()) readAllNew(); }
     else if (interactive) toast('No new bills in the Drive folder');
   } catch (e) { if (interactive) toast(e.message, 5000); }
 }
@@ -243,6 +258,7 @@ async function blobsFor(x) {
   return out;
 }
 async function readOne(x) {
+  if (!scanReady()) { toast(AI.managed() && AI.anyAIKey() ? 'Automatic reading is not included in this shop’s plan — use “Type it”.' : 'Automatic reading is not switched on yet — use “Type it”.'); return x; }
   x.status = 'reading'; x.error = ''; await DB.putMany('inbox', [x]); if (route().page === 'scan') render();
   try {
     x.result = await AI.readAuto(await blobsFor(x));
@@ -255,7 +271,7 @@ async function readOne(x) {
 }
 async function readAllNew() {
   if (READING) return toast('Already reading…');
-  if (!AI.anyAIKey()) { return toast('Automatic reading is not switched on yet'); }
+  if (!scanReady()) { return toast(AI.managed() && AI.anyAIKey() ? 'Automatic reading is not included in this shop’s plan' : 'Automatic reading is not switched on yet'); }
   const list = DB.D.inbox.filter(x => x.status === 'new' || x.status === 'error');
   if (!list.length) return toast('No new bills to read');
   READING = true;
@@ -270,7 +286,7 @@ async function readAllNew() {
 }
 async function queueAction(id, act) {
   const x = DB.D.inbox.find(i => i.fileId === id); if (!x) return;
-  if (act === 'read') { if (!AI.anyAIKey()) { return toast('Automatic reading is not switched on yet — use “Type it”.'); } return readOne(x); }
+  if (act === 'read') { if (!scanReady()) { return toast(AI.managed() && AI.anyAIKey() ? 'Automatic reading is not included in this shop’s plan — use “Type it”.' : 'Automatic reading is not switched on yet — use “Type it”.'); } return readOne(x); }
   if (act === 'review' || act === 'manual') { try { if (act === 'manual') await blobsFor(x); } catch (e) { return toast(e.message); } return go('bill', { inbox: id }); }
   if (act === 'menu') {
     modal(`<h3>${esc(x.name)} <button class="btn sm x" onclick="closeModal()">✕</button></h3><div class="row-flex">

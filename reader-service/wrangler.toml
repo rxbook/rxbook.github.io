@@ -10,6 +10,21 @@ MODEL = "claude-haiku-5-5"
 # Set this to your app's web address once you know it, e.g.
 # ALLOWED_ORIGIN = "https://shantanubhoumik66-afk.github.io"
 
+# Only read bills for shops whose signed licence has scanning switched on.
+# "1" = enforce (default), "0" = allow any shop. Leave at 1 for per-shop control.
+REQUIRE_LICENCE = "1"
+# A daily per-shop bill limit used when a licence sets none. 0 = unlimited.
+# Per-shop caps also need the SCANS KV namespace below.
+DEFAULT_SCAN_CAP = "0"
+
 # Secrets are NOT stored here. Set them with:
 #   npx wrangler secret put AI_KEY
 #   npx wrangler secret put APP_TOKEN
+
+# OPTIONAL — per-shop daily caps. Caps are skipped unless this KV is bound.
+# 1) Create the namespace once:
+#      npx wrangler kv namespace create SCANS
+#    It prints an id. 2) Uncomment the two lines below and paste that id:
+# [[kv_namespaces]]
+# binding = "SCANS"
+# id = "paste-the-id-here"
