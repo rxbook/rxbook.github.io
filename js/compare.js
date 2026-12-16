@@ -4,7 +4,7 @@
 const CMP = { blob: null };
 
 PAGES.compare = () => {
-  if (AI.managed()) return go('dashboard');   // managed mode: the reader is private; no provider comparison
+  return go('dashboard');   // the reader is private; the provider-comparison screen is disabled
   setTop('Compare AI');
   const prov = AI.PROVIDERS.map(p => ({ ...p, key: DB.getSetting(p.keySetting, ''), model: DB.getSetting(p.modelSetting, '') || p.def }));
   const anyKey = prov.some(p => p.key);
