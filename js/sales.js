@@ -19,10 +19,22 @@ function saleTotals(lines) {
   return { total: DB.r2x(total), gst: DB.r2x(gst), disc: DB.r2x(total - net), net: DB.r2x(net) };
 }
 const invKey = s => String(s || '').toUpperCase().trim();
+/* This device's own invoice series prefix. Each device/counter can set its own
+   code (e.g. C1, C2) in Settings so numbers never clash across devices, even
+   with live sync. Empty code keeps the original "INV-" series. Device-local
+   (a setting, not synced), so every counter keeps its own running number. */
+function invPrefix() {
+  const c = String(DB.getSetting('counterCode', '') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  return c ? c + '-' : 'INV-';
+}
 function nextInvoiceNo() {
+  const pre = invPrefix();
   let mx = 0;
-  for (const x of [...DB.D.saleItems, ...DB.D.sales]) { const s = invKey(x.invoiceNo); if (s.startsWith('INV-') && /^\d+$/.test(s.slice(4))) mx = Math.max(mx, +s.slice(4)); }
-  return 'INV-' + String(mx + 1).padStart(4, '0');
+  for (const x of [...DB.D.saleItems, ...DB.D.sales]) {
+    const s = invKey(x.invoiceNo);
+    if (s.startsWith(pre)) { const n = s.slice(pre.length); if (/^\d+$/.test(n)) mx = Math.max(mx, +n); }
+  }
+  return pre + String(mx + 1).padStart(4, '0');
 }
 /* Packs in stock for a medicine + batch. The invoice being modified gives its own lines back first. */
 function available(item, batch, editInv) {

@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v42';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v43';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1066,6 +1066,11 @@ PAGES.settings = q => {
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="syConnect">Connect</button><button class="btn" id="syRepair">↻ Repair sync</button><button class="btn" id="syDisc">Disconnect</button><span id="syMsg" class="small"></span></div>
     <p class="muted small">If two devices show different data, press <b>Repair sync</b> on both — it re-checks every record and makes them match.</p>
     <p class="muted small">The Shop ID is the key to your data — keep it private, like a password. Anyone with all three boxes can see this shop's data.</p></div>
+  <div class="card" id="sec-counter"><h2>🧾 This device's counter code</h2>
+    <p class="small" style="margin-top:0">Give <b>each device a different code</b> (e.g. counter 1 = <b>C1</b>, counter 2 = <b>C2</b>). Then every device makes its own invoice numbers — <code>C1-0001</code>, <code>C2-0001</code> — so two counters billing at the same moment never clash. All invoices still gather into one Sales list for the shop. <b>Leave blank</b> to keep plain <code>INV-0001</code> numbering (fine if this shop uses only one device).</p>
+    <div class="fields"><div><label class="l">Counter code (this device only)</label><input class="f" id="sCounter" value="${esc(DB.getSetting('counterCode', ''))}" placeholder="e.g. C1" maxlength="6" autocomplete="off" style="text-transform:uppercase"></div>
+      <div><label class="l">Next invoice on this device</label><input class="f" id="sCounterPreview" value="${esc(Sales.nextInvoiceNo())}" readonly></div></div>
+    <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sCounterSave">Save</button><span id="sCounterMsg" class="small muted"></span></div></div>
   <div class="card"><h2>🏪 Shop (printed on the sales invoice)</h2><div class="fields"><div><label class="l">Pharmacy name</label><input class="f" id="sShop" value="${g('shopName')}"></div>
     <div><label class="l">Address</label><input class="f" id="sAddr" value="${g('shopAddress')}"></div><div><label class="l">Phone</label><input class="f" id="sPhone" value="${g('shopPhone')}"></div>
     <div><label class="l">Email</label><input class="f" id="sEmail" value="${g('shopEmail')}"></div><div><label class="l">GSTIN</label><input class="f" id="sGstin" value="${g('shopGstin')}"></div>
@@ -1174,6 +1179,18 @@ PAGES.settings = q => {
     for (const [k, id] of [['shopName', 'sShop'], ['shopAddress', 'sAddr'], ['shopPhone', 'sPhone'], ['shopEmail', 'sEmail'], ['shopGstin', 'sGstin'], ['shopLic1', 'sLic1'], ['shopLic2', 'sLic2'],
       ['printedBy', 'sPby'], ['signText', 'sSign'], ['placeOfSupply', 'sPos'], ['zeroGstAs', 'sZero'], ['terms', 'sTerms']]) await DB.setSetting(k, $(id).value.trim());
     await DB.setSetting('theme', $('sTheme').value); applyTheme(); renderNav(); toast('Saved'); };
+  if ($('sCounter')) {
+    const refreshPrev = () => { const v = $('sCounter').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); $('sCounter').value = v; };
+    $('sCounter').oninput = refreshPrev;
+    $('sCounterSave').onclick = async () => {
+      const code = $('sCounter').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      await DB.setSetting('counterCode', code);
+      $('sCounter').value = code;
+      if ($('sCounterPreview')) $('sCounterPreview').value = Sales.nextInvoiceNo();
+      $('sCounterMsg').textContent = code ? 'Saved — this device now bills ' + Sales.nextInvoiceNo() + ' onward.' : 'Saved — plain INV numbering.';
+      toast('Counter code saved');
+    };
+  }
   $('sImp').onclick = importExcelFlow;
   $('sExp').onclick = () => Importer.exportWorkbook().catch(e => toast(e.message));
   $('sBak').onclick = async () => download('pharmacy-bill-backup-' + DB.todayISO() + '.json', new Blob([JSON.stringify(await DB.exportBackup())], { type: 'application/json' }));
