@@ -513,11 +513,11 @@ PAGES.gstr3b = q => {
   let oTx = 0, oC = 0, oS = 0, oNilEx = 0;
   si.forEach(x => { const g = N(x.gst), net = N(x.net); if (g > 0) { const tx = net / (1 + g / 100); oTx += tx; oC += (net - tx) / 2; oS += (net - tx) / 2; } else oNilEx += net; });
   const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
-  let iTx = 0, iC = 0, iS = 0;
-  pu.forEach(l => { const g = N(l.cgst) + N(l.sgst), net = N(l.net); if (g > 0) { const tx = net / (1 + g / 100); iTx += tx; iC += (net - tx) / 2; iS += (net - tx) / 2; } });
-  oTx = R(oTx); oC = R(oC); oS = R(oS); oNilEx = R(oNilEx); iTx = R(iTx); iC = R(iC); iS = R(iS);
-  const payC = R(Math.max(0, oC - iC)), payS = R(Math.max(0, oS - iS));
-  const carryC = R(Math.max(0, iC - oC)), carryS = R(Math.max(0, iS - oS));
+  let iTx = 0, iC = 0, iS = 0, iI = 0;
+  pu.forEach(l => { const ig = N(l.igst), g = N(l.cgst) + N(l.sgst) + ig, net = N(l.net); if (g > 0) { const tx = net / (1 + g / 100), tax = net - tx; iTx += tx; if (ig > 0) iI += tax; else { iC += tax / 2; iS += tax / 2; } } });
+  oTx = R(oTx); oC = R(oC); oS = R(oS); oNilEx = R(oNilEx); iTx = R(iTx); iC = R(iC); iS = R(iS); iI = R(iI);
+  const outTot = R(oC + oS), itcTot = R(iC + iS + iI);               // output IGST is 0 for a retail (intra) shop
+  const payTot = R(Math.max(0, outTot - itcTot)), carryTot = R(Math.max(0, itcTot - outTot));
   const money2 = n => DB.r2x(n).toFixed(2);
   $('page').innerHTML = gstNav('gstr3b') + gstPeriodCard(from, to, 'gstr3b') +
     `<div class="note">GSTR-3B · ${DB.showDate(from)} to ${DB.showDate(to)} · ${si.length} sold line(s), ${pu.length} purchase line(s)</div>
@@ -526,14 +526,15 @@ PAGES.gstr3b = q => {
         [['(a) Taxable outward supplies', money2(oTx), '0.00', money2(oC), money2(oS)], ['(c) Nil-rated / exempted', money2(oNilEx), '0.00', '0.00', '0.00']], {})}</div>
     <div class="card"><h2>4. Eligible ITC (tax you paid on purchases)</h2>
       ${table('g3i', [{ h: 'Details', f: r => r[0] }, { h: 'Taxable value', n: 1, f: r => r[1] }, { h: 'IGST', n: 1, f: r => r[2] }, { h: 'CGST', n: 1, f: r => r[3] }, { h: 'SGST', n: 1, f: r => r[4] }],
-        [['(A)(5) All other ITC (as per your purchase books)', money2(iTx), '0.00', money2(iC), money2(iS)]], {})}
-      <p class="muted small">This is ITC from your purchase bills. You can claim only what also appears in your GSTR-2B — check the <b>ITC / 2B match</b> tab before filing.</p></div>
+        [['(A)(5) All other ITC (as per your purchase books)', money2(iTx), money2(iI), money2(iC), money2(iS)]], {})}
+      <p class="muted small">IGST here is input credit on inter-state purchases. You can claim only what also appears in your GSTR-2B — check the <b>ITC / 2B match</b> tab before filing.</p></div>
     <div class="card"><h2>Tax payable this period = Output − ITC</h2>
-      ${table('g3p', [{ h: 'Head', f: r => r[0] }, { h: 'Output tax', n: 1, f: r => r[1] }, { h: 'ITC', n: 1, f: r => r[2] }, { h: 'Net payable (cash)', n: 1, f: r => r[3] }],
-        [['CGST', money2(oC), money2(iC), money2(payC)], ['SGST', money2(oS), money2(iS), money2(payS)]],
-        { foot: ['TOTAL', money2(oC + oS), money2(iC + iS), money2(payC + payS)] })}
-      ${(carryC + carryS) > 0 ? `<p class="note warn">Your ITC is more than the tax due. About ₹${money2(carryC + carryS)} credit carries forward to next month (CGST ₹${money2(carryC)}, SGST ₹${money2(carryS)}).</p>` : ''}
-      <p class="muted small">Intra-state model (CGST+SGST). If this shop has inter-state (IGST) sales or purchases, those need manual entry on the portal. Always verify before filing — you are responsible for the return.</p></div>`;
+      ${table('g3p', [{ h: 'Head', f: r => r[0] }, { h: 'Output tax', n: 1, f: r => r[1] }, { h: 'ITC (credit)', n: 1, f: r => r[2] }],
+        [['IGST', '0.00', money2(iI)], ['CGST', money2(oC), money2(iC)], ['SGST', money2(oS), money2(iS)]],
+        { foot: ['TOTAL', money2(outTot), money2(itcTot)] })}
+      <p class="note ${payTot > 0 ? 'warn' : 'ok'}" style="font-size:15px"><b>Net tax to pay in cash: ₹${money2(payTot)}</b></p>
+      ${carryTot > 0 ? `<p class="note ok">Your ITC (₹${money2(itcTot)}) is more than the tax due (₹${money2(outTot)}). About ₹${money2(carryTot)} credit carries forward to next month.</p>` : ''}
+      <p class="muted small">Net cash is Output − total ITC (IGST credit offsets CGST/SGST; the portal does the exact head-wise set-off). Sales are treated as intra-state (CGST+SGST) — standard for a retail shop. Always verify before filing; you are responsible for the return.</p></div>`;
   wireGstPeriod('gstr3b', from, to);
   $('g3Xls').onclick = async () => {
     await Importer.loadXLSX();
@@ -542,9 +543,9 @@ PAGES.gstr3b = q => {
       ['3.1 Outward supplies', 'Taxable', 'IGST', 'CGST', 'SGST'],
       ['(a) Taxable outward', oTx, 0, oC, oS], ['(c) Nil/exempted', oNilEx, 0, 0, 0], [],
       ['4. Eligible ITC (books)', 'Taxable', 'IGST', 'CGST', 'SGST'],
-      ['(A)(5) All other ITC', iTx, 0, iC, iS], [],
-      ['Tax payable', 'Output', 'ITC', 'Net payable'],
-      ['CGST', oC, iC, payC], ['SGST', oS, iS, payS], ['TOTAL', oC + oS, iC + iS, payC + payS]];
+      ['(A)(5) All other ITC', iTx, iI, iC, iS], [],
+      ['Tax payable', 'Output', 'ITC'],
+      ['IGST', 0, iI], ['CGST', oC, iC], ['SGST', oS, iS], ['TOTAL output', outTot], ['TOTAL ITC', itcTot], ['Net cash payable', payTot], ['Credit carried forward', carryTot]];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'GSTR-3B');
     XLSX.writeFile(wb, 'GSTR3B_' + from + '_' + to + '.xlsx');
   };
@@ -580,19 +581,20 @@ PAGES.itc = q => {
   // purchase bills in the period, grouped by supplier + invoice
   const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
   const books = new Map();
-  pu.forEach(l => { const g = N(l.cgst) + N(l.sgst), net = N(l.net), tx = g > 0 ? net / (1 + g / 100) : net, tax = net - tx;
+  pu.forEach(l => { const ig = N(l.igst), g = N(l.cgst) + N(l.sgst) + ig, net = N(l.net), tx = g > 0 ? net / (1 + g / 100) : net, tax = net - tx;
     const key = l.distributor + '|' + invN(l.invoiceNo);
-    const b = books.get(key) || { distributor: l.distributor, gstin: gstinOf[l.distributor] || '', invoiceNo: l.invoiceNo, taxable: 0, cgst: 0, sgst: 0 };
-    b.taxable += tx; b.cgst += tax / 2; b.sgst += tax / 2; books.set(key, b); });
+    const b = books.get(key) || { distributor: l.distributor, gstin: gstinOf[l.distributor] || '', invoiceNo: l.invoiceNo, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+    b.taxable += tx; if (ig > 0) b.igst += tax; else { b.cgst += tax / 2; b.sgst += tax / 2; } books.set(key, b); });
   const twoB = DB.getSetting('gstr2b_' + fp, []) || [];
   const byKey = new Map(); twoB.forEach(r => byKey.set(r.gstin + '|' + invN(r.inum), r));
-  let bookC = 0, bookS = 0, eligC = 0, eligS = 0, heldC = 0, heldS = 0;
+  const tax = o => DB.r2x(N(o.cgst) + N(o.sgst) + N(o.igst));
+  let bookC = 0, bookS = 0, bookI = 0, eligC = 0, eligS = 0, eligI = 0, heldC = 0, heldS = 0, heldI = 0;
   const matched = [], missB = []; const used = new Set();
   for (const b of books.values()) {
-    bookC += b.cgst; bookS += b.sgst;
+    bookC += b.cgst; bookS += b.sgst; bookI += b.igst;
     const r = byKey.get(b.gstin + '|' + invN(b.invoiceNo));
-    if (r) { used.add(b.gstin + '|' + invN(b.invoiceNo)); matched.push({ b, r }); if (r.itc) { eligC += r.cgst; eligS += r.sgst; } else { heldC += r.cgst; heldS += r.sgst; } }
-    else { missB.push(b); heldC += b.cgst; heldS += b.sgst; }
+    if (r) { used.add(b.gstin + '|' + invN(b.invoiceNo)); matched.push({ b, r }); if (r.itc) { eligC += r.cgst; eligS += r.sgst; eligI += r.igst; } else { heldC += r.cgst; heldS += r.sgst; heldI += r.igst; } }
+    else { missB.push(b); heldC += b.cgst; heldS += b.sgst; heldI += b.igst; }
   }
   const missInBooks = twoB.filter(r => !used.has(r.gstin + '|' + invN(r.inum)));
   const imported = twoB.length;
@@ -601,17 +603,17 @@ PAGES.itc = q => {
     <div class="row-flex"><button class="btn pri" id="itcImp">⬆ Import GSTR-2B JSON</button>${imported ? `<button class="btn" id="itcClr">Remove imported 2B</button>` : ''}<span class="small muted">${imported ? imported + ' supplier invoice(s) imported' : 'Nothing imported yet'}</span></div></div>`;
   const summary = `<div class="card"><h2>ITC summary · ${DB.showDate(from)} to ${DB.showDate(to)}</h2>
     ${table('itSum', [{ h: 'Head', f: r => r[0] }, { h: 'ITC in your books', n: 1, f: r => r[1] }, { h: 'Eligible (in 2B)', n: 1, f: r => r[2] }, { h: 'Not yet available', n: 1, f: r => r[3] }],
-      [['CGST', m2(bookC), m2(eligC), m2(heldC)], ['SGST', m2(bookS), m2(eligS), m2(heldS)]],
-      { foot: ['TOTAL', m2(bookC + bookS), m2(eligC + eligS), m2(heldC + heldS)] })}
+      [['IGST', m2(bookI), m2(eligI), m2(heldI)], ['CGST', m2(bookC), m2(eligC), m2(heldC)], ['SGST', m2(bookS), m2(eligS), m2(heldS)]],
+      { foot: ['TOTAL', m2(bookI + bookC + bookS), m2(eligI + eligC + eligS), m2(heldI + heldC + heldS)] })}
     <p class="muted small">Claim the <b>Eligible (in 2B)</b> amount in GSTR-3B box 4. "Not yet available" is ITC your supplier hasn't filed — don't claim it this month.</p></div>`;
   const tMatched = `<div class="card"><h2>✅ Matched — safe to claim <span class="sub">${matched.length}</span></h2>
-    ${matched.length ? table('itM', [{ h: 'Supplier', f: x => esc(x.b.distributor) }, { h: 'Invoice', f: x => esc(x.b.invoiceNo) }, { h: 'Books CGST+SGST', n: 1, f: x => m2(x.b.cgst + x.b.sgst) }, { h: '2B CGST+SGST', n: 1, f: x => m2(x.r.cgst + x.r.sgst) }, { h: 'ITC', f: x => x.r.itc ? '✅' : '⛔ blocked' }], matched, {}) : '<div class="empty">No matches yet — import GSTR-2B above.</div>'}</div>`;
+    ${matched.length ? table('itM', [{ h: 'Supplier', f: x => esc(x.b.distributor) }, { h: 'Invoice', f: x => esc(x.b.invoiceNo) }, { h: 'Books tax', n: 1, f: x => m2(tax(x.b)) }, { h: '2B tax', n: 1, f: x => m2(tax(x.r)) }, { h: 'ITC', f: x => x.r.itc ? '✅' : '⛔ blocked' }], matched, {}) : '<div class="empty">No matches yet — import GSTR-2B above.</div>'}</div>`;
   const tMissB = `<div class="card"><h2>⚠ In your books, not in 2B <span class="sub">${missB.length}</span></h2>
     <p class="small muted" style="margin-top:0">Supplier hasn't filed these yet (or GSTIN/invoice differs). Don't claim ITC until they appear in 2B; follow up with the supplier.</p>
-    ${missB.length ? table('itB', [{ h: 'Supplier', f: b => esc(b.distributor) }, { h: 'GSTIN', f: b => esc(b.gstin || '—') }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'CGST+SGST', n: 1, f: b => m2(b.cgst + b.sgst) }], missB, {}) : '<div class="empty">Nothing — every purchase is in 2B.</div>'}</div>`;
+    ${missB.length ? table('itB', [{ h: 'Supplier', f: b => esc(b.distributor) }, { h: 'GSTIN', f: b => esc(b.gstin || '—') }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'Tax', n: 1, f: b => m2(tax(b)) }], missB, {}) : '<div class="empty">Nothing — every purchase is in 2B.</div>'}</div>`;
   const tMissBooks = `<div class="card"><h2>📥 In 2B, not in your books <span class="sub">${missInBooks.length}</span></h2>
     <p class="small muted" style="margin-top:0">Suppliers filed these but you haven't entered the bill. Enter them in Bill Entry so stock and ITC are complete.</p>
-    ${missInBooks.length ? table('itK', [{ h: 'Supplier', f: r => esc(r.trdnm || r.gstin) }, { h: 'GSTIN', f: r => esc(r.gstin) }, { h: 'Invoice', f: r => esc(r.inum) }, { h: 'Date', f: r => esc(r.dt) }, { h: 'CGST+SGST', n: 1, f: r => m2(r.cgst + r.sgst) }], missInBooks, {}) : '<div class="empty">Nothing — 2B has nothing extra.</div>'}</div>`;
+    ${missInBooks.length ? table('itK', [{ h: 'Supplier', f: r => esc(r.trdnm || r.gstin) }, { h: 'GSTIN', f: r => esc(r.gstin) }, { h: 'Invoice', f: r => esc(r.inum) }, { h: 'Date', f: r => esc(r.dt) }, { h: 'Tax', n: 1, f: r => m2(tax(r)) }], missInBooks, {}) : '<div class="empty">Nothing — 2B has nothing extra.</div>'}</div>`;
   $('page').innerHTML = gstNav('itc') + gstPeriodCard(from, to, 'itc') + cardImport + summary + tMatched + tMissB + tMissBooks;
   wireGstPeriod('itc', from, to);
   $('itcImp').onclick = async () => {

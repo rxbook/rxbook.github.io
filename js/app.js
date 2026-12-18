@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v44';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v45';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -313,7 +313,7 @@ const COLS = [['item', 'Item Name', 'wide'], ['mfg', 'Mfg', 'half'], ['hsn', 'HS
   ['free', 'Free Qty', '', 1], ['mrp', 'MRP', '', 1], ['rate', 'Rate', '', 1], ['disc', 'Disc %', '', 1], ['cgst', 'CGST %', '', 1], ['sgst', 'SGST %', '', 1]];
 const COLW = { item: 230, mfg: 90, hsn: 96, batch: 110, exp: 64, qty: 60, free: 56, mrp: 76, rate: 76, disc: 56, cgst: 58, sgst: 58 };
 let BE = null;
-const blankLine = () => ({ item: '', mfg: '', hsn: '', batch: '', exp: '', qty: '', free: '', mrp: '', rate: '', disc: '', cgst: '', sgst: '', net: 0 });
+const blankLine = () => ({ item: '', mfg: '', hsn: '', batch: '', exp: '', qty: '', free: '', mrp: '', rate: '', disc: '', cgst: '', sgst: '', igst: '', net: 0 });
 function saveDraft() { clearTimeout(saveDraft._h); saveDraft._h = setTimeout(() => DB.setSetting('billDraft', BE), 600); }
 
 PAGES.bill = async q => {
@@ -353,6 +353,13 @@ function drawBill() {
   }
   if (BE.distMatch && BE.distMatch.guess) notes += `<div class="note warn">Distributor matched by a similar name: bill says “${esc(BE.distRaw)}”. Check it is right.</div>`;
   if (BE.newParty && !DB.D.parties.some(p => DB.normKey(p.name) === DB.normKey(BE.distributor))) notes += `<div class="note warn">“${esc(BE.distributor)}” is a new distributor. It will be added to Party Details when you save${BE.newParty.gstin ? ' (GSTIN ' + esc(BE.newParty.gstin) + ')' : ''}.</div>`;
+  // Inter-state supplier → the tax is IGST. Show it so the user isn't surprised the GST head changes on save.
+  {
+    const shopSt = String(DB.getSetting('shopGstin', '') || '').replace(/\s/g, '').slice(0, 2);
+    const dp = DB.D.parties.find(p => DB.normKey(p.name) === DB.normKey(BE.distributor));
+    const dSt = String((dp && dp.gstin) || (BE.newParty && BE.newParty.gstin) || (BE.scanParty && BE.scanParty.gstin) || '').toUpperCase().slice(0, 2);
+    if (/^\d{2}$/.test(shopSt) && /^\d{2}$/.test(dSt) && shopSt !== dSt) notes += `<div class="note">🌐 Inter-state supplier (state ${esc(dSt)} ≠ your ${esc(shopSt)}). This bill's tax will be recorded as <b>IGST</b> for your returns. The total and net stay the same.</div>`;
+  }
   $('page').innerHTML = `${notes}
   <div class="be ${hasImg ? '' : 'noimg'}">
     <div>
@@ -575,11 +582,25 @@ async function saveBill() {
     if (ch) await DB.putMany('parties', [existingParty]);
   }
   if (BE.editIds && BE.editIds.length) await DB.delMany('purchases', BE.editIds);
-  const rows = ls.map(l => ({
-    billDate: BE.billDate, invoiceNo: inv, distributor: dist, item: DB.normKey(l.item), mfg: String(l.mfg || '').toUpperCase().trim(), hsn: String(l.hsn || '').trim(),
-    batch: String(l.batch || '').toUpperCase().trim(), exp: DB.expNorm(l.exp), qty: N(l.qty), free: N(l.free), mrp: N(l.mrp), rate: N(l.rate), disc: N(l.disc),
-    cgst: N(l.cgst), sgst: N(l.sgst), net: (N(l.net) || DB.calcNet(l)), h1: !!(window.H1 && H1.isH1(l.item)), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
-  }));
+  // Inter-state? Compare the distributor's GSTIN state code with the shop's. If
+  // they differ, the bill's tax is IGST, not CGST+SGST — reclassify so GSTR-3B
+  // and ITC/2B show it under the right head. Same state (or unknown) stays intra.
+  const shopState = String(DB.getSetting('shopGstin', '') || '').replace(/\s/g, '').slice(0, 2);
+  const distGstin = String((sp.gstin) || (existingParty && existingParty.gstin) || '').toUpperCase();
+  const distState = distGstin.slice(0, 2);
+  const interState = /^\d{2}$/.test(shopState) && /^\d{2}$/.test(distState) && shopState !== distState;
+  const rows = ls.map(l => {
+    const c = N(l.cgst), s = N(l.sgst), i = N(l.igst), totalGst = c + s + i;
+    const cgst = interState ? 0 : (i && !c && !s ? i / 2 : c);     // if a line only had IGST but bill is intra, split it
+    const sgst = interState ? 0 : (i && !c && !s ? i / 2 : s);
+    const igst = interState ? (totalGst || 0) : 0;
+    const lineForNet = { ...l, cgst, sgst, igst };
+    return {
+      billDate: BE.billDate, invoiceNo: inv, distributor: dist, item: DB.normKey(l.item), mfg: String(l.mfg || '').toUpperCase().trim(), hsn: String(l.hsn || '').trim(),
+      batch: String(l.batch || '').toUpperCase().trim(), exp: DB.expNorm(l.exp), qty: N(l.qty), free: N(l.free), mrp: N(l.mrp), rate: N(l.rate), disc: N(l.disc),
+      cgst, sgst, igst, net: (N(l.net) || DB.calcNet(lineForNet)), h1: !!(window.H1 && H1.isH1(l.item)), imageId: (BE.pages && BE.pages[0]) || null, source: BE.fromAI ? 'ai' : 'manual', savedAt: new Date().toISOString(),
+    };
+  });
   await DB.putMany('purchases', rows);
   if (!DB.getSetting('keepImages', true)) { for (const id of (BE.pages || [])) if (id) await DB.delImage(id); }
   if (BE.inboxId) { const x = DB.D.inbox.find(i => i.fileId === BE.inboxId); if (x) { x.status = 'saved'; x.invoiceNo = inv; await DB.putMany('inbox', [x]); } }

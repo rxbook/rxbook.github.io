@@ -163,7 +163,7 @@ const batchKey = s => { s = String(s || '').trim(); return s ? normKey(s) : '-';
 /* Net Amount = Quantity x Rate x (1 - Discount%/100) x (1 + (CGST% + SGST%)/100). Free quantity is not charged. */
 function calcNet(l) {
   const q = num(l.qty), rt = num(l.rate);
-  if (q > 0 && rt > 0) return r2x(q * rt * (1 - num(l.disc) / 100) * (1 + (num(l.cgst) + num(l.sgst)) / 100));
+  if (q > 0 && rt > 0) return r2x(q * rt * (1 - num(l.disc) / 100) * (1 + (num(l.cgst) + num(l.sgst) + num(l.igst)) / 100));
   return num(l.net);
 }
 
@@ -223,13 +223,13 @@ function stock() {
     // so stock value always equals total purchases minus what has been sold. Fall back to the rate
     // formula only when a line has no Net saved.
     let paid = num(l.net);
-    if (!paid && num(l.rate) > 0) paid = num(l.qty) * num(l.rate) * (1 - num(l.disc) / 100) * (1 + (num(l.cgst) + num(l.sgst)) / 100);
+    if (!paid && num(l.rate) > 0) paid = num(l.qty) * num(l.rate) * (1 - num(l.disc) / 100) * (1 + (num(l.cgst) + num(l.sgst) + num(l.igst)) / 100);
     x.cost += paid;
     const k = expKey(l.exp); if (k) x.exp = k;
     if (num(l.mrp)) x.mrp = num(l.mrp);
     if (l.mfg) x.mfg = l.mfg;
     if (l.hsn) x.hsn = String(l.hsn);
-    x.gst = num(l.cgst) + num(l.sgst);              // GST % of the latest bill of this batch (used on the sales invoice)
+    x.gst = num(l.cgst) + num(l.sgst) + num(l.igst);  // GST % of the latest bill of this batch (used on the sales invoice)
   }
   let unmatched = 0;
   for (const s of D.saleItems) {
