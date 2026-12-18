@@ -1,0 +1,43 @@
+name = "pharmacy-bill-licence"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# ---------------------------------------------------------------------------
+# Plain settings (safe to keep here). Edit to taste, then deploy.
+# ---------------------------------------------------------------------------
+[vars]
+# PhonePe environment: "sandbox" while testing, "production" when live.
+PHONEPE_ENV = "sandbox"
+# The "client version" shown on your PhonePe business dashboard (often 1).
+PHONEPE_CLIENT_VERSION = "1"
+
+# Your app's web address. Shops are only allowed to come back here after paying.
+ALLOWED_ORIGIN = "https://shantanubhoumik66-afk.github.io"
+
+# Default renewal price (in rupees) and period (in months), used for any shop
+# you did not register individually with /admin/shop.
+RENEW_AMOUNT = "2000"
+RENEW_MONTHS = "12"
+
+# Give renewed shops bill-scanning by default? "1" = yes, "0" = no.
+DEFAULT_SCAN = "0"
+DEFAULT_SCAN_CAP = "0"
+
+# ---------------------------------------------------------------------------
+# Storage. Create it once, then paste the id below (see README step 3):
+#   npx wrangler kv namespace create LICENCES
+# ---------------------------------------------------------------------------
+# [[kv_namespaces]]
+# binding = "LICENCES"
+# id = "PASTE_THE_ID_HERE"
+
+# ---------------------------------------------------------------------------
+# Secrets — NEVER put these here. Set them with wrangler (see README step 4):
+#   npx wrangler secret put LICENCE_PRV          (your private signing key)
+#   npx wrangler secret put PHONEPE_CLIENT_ID
+#   npx wrangler secret put PHONEPE_CLIENT_SECRET
+#   npx wrangler secret put ADMIN_TOKEN          (a password only you know)
+#   npx wrangler secret put APP_TOKEN            (optional; must match the app)
+#   npx wrangler secret put PHONEPE_WH_USER      (optional; webhook)
+#   npx wrangler secret put PHONEPE_WH_PASS      (optional; webhook)
+# ---------------------------------------------------------------------------

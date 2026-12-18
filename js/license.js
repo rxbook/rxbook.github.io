@@ -11,6 +11,29 @@
 const LICENSE_PUBKEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3zh4+AziY7WOZQRA5ZfLUORoyxGpzPatxoKCEO6yvlKuL9zzfK3sdSm8CDaCksuZ8+Zp3hMbnrK3uWaD6hE6sA==';
 const GRACE_DAYS = 0;        // extra days after expiry before read-only (0 = lock down on the day)
 
+/* Online renewal (pay to renew). Leave RENEW_API empty to keep renewals code-only.
+   After you deploy license-service, put its URL here (see license-service/README.md). */
+const RENEW_API = '';        // e.g. 'https://pharmacy-bill-licence.<you>.workers.dev'
+const RENEW_TOKEN = '';      // optional; must equal the worker's APP_TOKEN if you set one
+function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
+
+/* Optional: direct "Pay to my Google Pay / UPI" button (no gateway, no fee).
+   A direct UPI payment CANNOT be auto-confirmed, so after paying the shop still
+   needs a renewal code from you — use this only as a cheaper fallback.
+   Leave UPI_VPA empty to hide this button. */
+const UPI_VPA = '';          // your Google Pay / UPI id, e.g. 'yourname@okhdfcbank'
+const UPI_NAME = '';         // name shown in the UPI app, e.g. 'PHARMACY BILL'
+const UPI_AMOUNT = '';       // optional fixed amount in rupees, e.g. '2000' (blank = shop types it)
+function upiOn() { return /@/.test(UPI_VPA); }
+function payDirectUpi() {
+  if (!upiOn()) return;
+  const enc = encodeURIComponent;
+  let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc('Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''));
+  const am = String(UPI_AMOUNT || '').replace(/[^\d.]/g, '');
+  if (am) link += '&am=' + am;
+  location.href = link;      // opens Google Pay / any UPI app on the phone
+}
+
 const b64uToBytes = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
 const bytesToB64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const td = new TextDecoder(), te = new TextEncoder();
@@ -133,7 +156,12 @@ function lockGate() {
 /* read-only banner + guard used by every save action */
 function licenseBanner() {
   const d = LIC.daysLeft();
-  if (LIC.readOnly) return `<div class="note bad" style="margin:0 0 14px">🔒 Licence expired on ${esc(DB.showDate(LIC.info.exp))} — the app is <b>read-only</b>. You can view and print, but not save new bills, sales or stock changes. <a href="#" onclick="renewDialog();return false">Enter renewal code</a>.</div>`;
+  if (LIC.readOnly) {
+    const canPay = renewApiOn() || upiOn();
+    const payBtn = canPay ? ` <button class="btn pri sm" onclick="renewDialog()" style="margin-left:6px">💳 Pay to renew</button>` : '';
+    const codeLink = canPay ? '' : ` <a href="#" onclick="renewDialog();return false">Enter renewal code</a>.`;
+    return `<div class="note bad" style="margin:0 0 14px">🔒 Licence expired on ${esc(DB.showDate(LIC.info.exp))} — the app is <b>read-only</b>. You can view and print, but not save new bills, sales or stock changes.${codeLink}${payBtn}</div>`;
+  }
   if (LIC.info && d <= 15) return `<div class="note warn" style="margin:0 0 14px">⏳ Licence ends in <b>${d} day${d === 1 ? '' : 's'}</b> (${esc(DB.showDate(LIC.info.exp))}). <a href="#" onclick="renewDialog();return false">Renew now</a>.</div>`;
   return '';
 }
@@ -142,11 +170,23 @@ function guardWrite() {
   toast('Licence expired — the app is read-only until renewed'); renewDialog(); return false;
 }
 function renewDialog() {
+  const pay = renewApiOn()
+    ? `<button class="btn pri" id="rnPay" style="width:100%;margin-bottom:6px">💳 Pay online to renew</button>
+       <p class="muted small" style="text-align:center;margin:0 0 10px">Pay with <b>Google Pay</b>, PhonePe, Paytm (any UPI) or card — the app activates itself once the payment is confirmed.</p>`
+    : '';
+  const upi = upiOn()
+    ? `<button class="btn" id="rnUpi" style="width:100%;margin-bottom:4px">Pay to Google Pay / UPI directly</button>
+       <p class="muted small" style="text-align:center;margin:0 0 10px">Opens your UPI app on a phone. This way is cheaper but can't confirm by itself — after paying, ask your provider for a renewal code.</p>`
+    : '';
+  const divider = (pay || upi) ? `<div class="row-flex" style="align-items:center;gap:8px;margin:4px 0 10px"><hr style="flex:1;border:none;border-top:1px solid var(--line)"><span class="muted small">or</span><hr style="flex:1;border:none;border-top:1px solid var(--line)"></div>` : '';
   modal(`<h3>Renew licence <button class="btn sm x" onclick="closeModal()">✕</button></h3>
-    <p class="small muted">Shop: <b>${esc(LIC.info ? LIC.info.shop : '')}</b>${LIC.info ? ' · current expiry ' + esc(DB.showDate(LIC.info.exp)) : ''}. Paste the renewal code from your provider.</p>
-    <label class="l">Renewal code</label><textarea class="f" id="rnCode" rows="3" autocomplete="off"></textarea>
+    <p class="small muted">Shop: <b>${esc(LIC.info ? LIC.info.shop : '')}</b>${LIC.info ? ' · current expiry ' + esc(DB.showDate(LIC.info.exp)) : ''}.</p>
+    ${pay}${upi}${divider}
+    <label class="l">${(pay || upi) ? 'Have a renewal code?' : 'Renewal code'}</label><textarea class="f" id="rnCode" rows="3" autocomplete="off" placeholder="Paste the renewal code from your provider"></textarea>
     <div id="rnMsg" class="small" style="margin:8px 0;min-height:18px"></div>
-    <div class="row-flex" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="rnGo">Apply</button></div>`);
+    <div class="row-flex" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="rnGo">Apply code</button></div>`);
+  if (renewApiOn()) $('rnPay').onclick = () => payToRenew($('rnMsg'));
+  if (upiOn()) $('rnUpi').onclick = () => payDirectUpi();
   $('rnGo').onclick = async () => {
     $('rnMsg').innerHTML = '<span class="spin"></span> Checking…';
     try {
@@ -157,10 +197,70 @@ function renewDialog() {
   };
 }
 
+/* ---------- online renewal (pay, then auto-activate) ---------- */
+/* Start a payment for THIS shop and send the shop to the payment page. */
+async function payToRenew(msgEl) {
+  if (!renewApiOn()) return;
+  if (!LIC.info || !LIC.info.shop) { toast('Activate the app first'); return; }
+  if (msgEl) msgEl.innerHTML = '<span class="spin"></span> Opening payment…';
+  try {
+    const returnUrl = location.origin + location.pathname;
+    const r = await fetch(RENEW_API.replace(/\/+$/, '') + '/renew/start', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shop: LIC.info.shop, id: LIC.info.id || '', curExp: LIC.info.exp || '', returnUrl, token: RENEW_TOKEN }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.redirectUrl) throw new Error(j.error || 'could not start the payment');
+    try { localStorage.setItem('pb_pendingPay', j.merchantOrderId); } catch (e) {}
+    location.href = j.redirectUrl;                 // go to PhonePe
+  } catch (e) {
+    if (msgEl) msgEl.innerHTML = '<span class="neg">' + esc(e.message) + '</span>';
+    else toast(e.message);
+  }
+}
+
+/* On app open: if we just came back from paying (or a payment is pending),
+   check it and activate the new licence automatically. Returns true if renewed. */
+async function confirmPendingPayment() {
+  if (!renewApiOn()) return false;
+  const q = new URLSearchParams(location.search);
+  let moid = q.get('pbpay') || '';
+  if (!moid) { try { moid = localStorage.getItem('pb_pendingPay') || ''; } catch (e) {} }
+  if (!moid) return false;
+
+  const clean = () => { try { localStorage.removeItem('pb_pendingPay'); } catch (e) {} if (q.get('pbpay')) history.replaceState(null, '', location.origin + location.pathname); };
+  const base = RENEW_API.replace(/\/+$/, '');
+  showGate(`<h2 style="text-align:center;margin:0 0 6px">Confirming payment…</h2>
+    <p class="muted small" style="text-align:center"><span class="spin"></span> Please wait a moment.</p>`);
+
+  for (let i = 0; i < 8; i++) {
+    try {
+      const r = await fetch(base + '/renew/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merchantOrderId: moid, token: RENEW_TOKEN }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.state === 'COMPLETED' && j.licence) {
+        await activate(j.licence, { renew: true });
+        clean();
+        const g = $('gate'); if (g) g.querySelector('.card').innerHTML = `<h2 style="text-align:center;margin:0 0 6px">✅ Payment received</h2><p class="muted small" style="text-align:center">Renewed until <b>${esc(DB.showDate(DB.getSetting('license', {}).exp || ''))}</b>. Opening…</p>`;
+        setTimeout(() => location.reload(), 1200);
+        return true;
+      }
+      if (r.ok && j.state === 'FAILED') break;
+    } catch (e) {}
+    await new Promise(res => setTimeout(res, 2500));
+  }
+  // not confirmed yet: leave it pending and let the shop in (still read-only if expired)
+  closeGate();
+  toast('Payment not confirmed yet. If you paid, reopen the app in a minute.');
+  return false;
+}
+
 /* called by app start before render() */
 async function licenseStart() {
   LIC.info = DB.getSetting('license', null);
   if (!LIC.info) await activationGate();          // first run: must activate
+  LIC.info = DB.getSetting('license', null);
+  // returning from an online payment? confirm it and auto-activate (may reload)
+  if (LIC.info) await confirmPendingPayment();
   LIC.info = DB.getSetting('license', null);
   // clock-tamper or past expiry -> read-only
   LIC.readOnly = LIC.expired() || LIC.tampered();
@@ -170,5 +270,5 @@ async function licenseStart() {
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, LICENSE_PUBKEY };
 window.renewDialog = renewDialog;
