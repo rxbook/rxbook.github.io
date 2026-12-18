@@ -386,7 +386,7 @@ PAGES.saleitems = q => {
 PAGES.gst = q => {
   const d = new Date(), y = d.getFullYear(), m = d.getMonth();
   const from = q.get('from') || DB.toISO(new Date(y, m - 1, 1)), to = q.get('to') || DB.toISO(new Date(y, m, 0)), tab = q.get('t') || 'b2cs';
-  setTop('GST', `<button class="btn" id="gXls">⬇ <span class="lbl">Excel</span></button>`);
+  setTop('GSTR-1', `<button class="btn" id="gJson">⬇ <span class="lbl">Portal JSON</span></button><button class="btn" id="gXls">⬇ <span class="lbl">Excel</span></button>`);
   const items = DB.D.saleItems.filter(x => x.item && (x.date || '') >= from && (x.date || '') <= to);
   const pos = DB.getSetting('placeOfSupply', '19-West Bengal') || '19-West Bengal';
   const R = n => DB.r2x(n);
@@ -438,7 +438,7 @@ PAGES.gst = q => {
     sheet = [cols.map(c => c.h), ...rows.map(r => ['Invoices for outward supply', r.from, r.to, r.tot, r.canc])];
   }
   const tabs = [['b2cs', '1. B2CS (7)'], ['nil', '2. Nil / Exempted (8)'], ['hsn', '3. HSN (12)'], ['docs', '4. Documents (13)']];
-  $('page').innerHTML = `<div class="card"><div class="fields"><div><label class="l">FROM date</label><input class="f" type="date" id="pF" value="${esc(from)}"></div><div><label class="l">TO date</label><input class="f" type="date" id="pT" value="${esc(to)}"></div></div>
+  $('page').innerHTML = gstNav('gst') + `<div class="card"><div class="fields"><div><label class="l">FROM date</label><input class="f" type="date" id="pF" value="${esc(from)}"></div><div><label class="l">TO date</label><input class="f" type="date" id="pT" value="${esc(to)}"></div></div>
     <div class="chips" style="margin-top:10px"><button class="chip" data-p="0">This month</button><button class="chip" data-p="1">Last month</button></div></div>
     <div class="chips" style="margin-bottom:12px">${tabs.map(([k, t]) => `<button class="chip ${tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
     <div class="note">${esc(title)} · ${DB.showDate(from)} to ${DB.showDate(to)} · ${items.length} sold line(s)${tab === 'docs' ? '' : ''}</div>
@@ -455,6 +455,177 @@ PAGES.gst = q => {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[title], ['From ' + DB.showDate(from) + ' to ' + DB.showDate(to)], [], ...sheet]), tab.toUpperCase());
     XLSX.writeFile(wb, 'GST_' + tab + '_' + from + '_' + to + '.xlsx');
   };
+  $('gJson').onclick = () => {
+    const gstin = (DB.getSetting('shopGstin', '') || '').toUpperCase().replace(/\s/g, '');
+    if (!/^[0-9A-Z]{15}$/.test(gstin)) return toast('Set your 15-digit GSTIN in Settings → Shop first.', 6000);
+    const posCode = (String(pos).match(/\d{2}/) || ['19'])[0];
+    const fp = from.slice(5, 7) + from.slice(0, 4);               // MMYYYY from the FROM date
+    if (from.slice(0, 7) !== to.slice(0, 7)) toast('Tip: pick a single month before exporting the JSON.', 5000);
+    const R = n => DB.r2x(n);
+    const all = DB.D.saleItems.filter(x => x.item && (x.date || '') >= from && (x.date || '') <= to);
+    // B2CS (rate-wise, intra-state)
+    const rm = new Map(); all.forEach(x => { const g = N(x.gst); if (g > 0) rm.set(g, (rm.get(g) || 0) + N(x.net) / (1 + g / 100)); });
+    const b2cs = [...rm.entries()].sort((a, b) => a[0] - b[0]).map(([g, tx]) => { const txval = R(tx), tax = R(txval * g / 100); return { sply_ty: 'INTRA', rt: g, typ: 'OE', pos: posCode, txval, camt: R(tax / 2), samt: R(tax / 2), csamt: 0 }; });
+    // Nil / exempted (intra B2C)
+    const zero = R(all.filter(x => N(x.gst) === 0).reduce((a, x) => a + N(x.net), 0));
+    const asEx = DB.getSetting('zeroGstAs', 'NIL') === 'EXEMPT';
+    const nil = { inv: [{ sply_ty: 'INTRB2C', nil_amt: asEx ? 0 : zero, expt_amt: asEx ? zero : 0, ngsup_amt: 0 }] };
+    // HSN (12)
+    const hm = new Map(); all.forEach(x => { const h = String(x.hsn || '').trim() || '00000000'; const g = N(x.gst); const k = h + '|' + g; const a = hm.get(k) || { hsn_sc: h, rt: g, qty: 0, val: 0, txval: 0 }; a.qty += N(x.qtyPacks); a.val += N(x.net); a.txval += N(x.net) / (1 + g / 100); hm.set(k, a); });
+    let hn = 0; const hsn = { data: [...hm.values()].map(a => { hn++; const val = R(a.val), txval = R(a.txval), tax = R(val - txval); return { num: hn, hsn_sc: a.hsn_sc, desc: 'OTHERS', uqc: 'OTH', qty: DB.r2(a.qty), val, rt: a.rt, txval, iamt: 0, camt: R(tax / 2), samt: R(tax / 2), csamt: 0 }; }) };
+    // Documents issued (13) — one sub-series per invoice prefix (C1-, C2-, INV-)
+    const ser = new Map(), seen = new Set();
+    DB.D.sales.filter(x => (x.date || '') >= from && (x.date || '') <= to).forEach(x => { const inv = String(x.invoiceNo || '').trim(), K = invKey(inv); if (!inv || seen.has(K)) return; seen.add(K); const m2 = inv.match(/^(.*?)(\d*)$/), pre = m2[1].toUpperCase(), n2 = m2[2] ? +m2[2] : 0; const a = ser.get(pre) || { min: n2, max: n2, n: 0, minT: inv, maxT: inv }; if (n2 < a.min) { a.min = n2; a.minT = inv; } if (n2 > a.max) { a.max = n2; a.maxT = inv; } a.n++; ser.set(pre, a); });
+    let dn = 0; const docs = [...ser.values()].map(a => { dn++; const tot = a.max - a.min + 1; return { num: dn, from: a.minT, to: a.maxT, totnum: tot, cancel: Math.max(0, tot - a.n), net_issue: a.n }; });
+    const out = { gstin, fp, b2cs, nil, hsn, doc_issue: { doc_det: [{ doc_num: 1, docs }] } };
+    download('GSTR1_' + gstin + '_' + fp + '.json', new Blob([JSON.stringify(out)], { type: 'application/json' }));
+    toast('GSTR-1 JSON saved. In the free GST Offline Tool: Open → Import this file → verify → generate JSON → upload on the portal.', 8000);
+  };
+};
+/* shared sub-nav across the GST filing pages */
+function gstNav(active) {
+  return `<div class="chips" style="margin-bottom:12px">${[['gst', 'GSTR-1'], ['gstr3b', 'GSTR-3B'], ['itc', 'ITC / 2B match']].map(([k, t]) => `<button class="chip ${active === k ? 'on' : ''}" onclick="go('${k}')">${t}</button>`).join('')}</div>`;
+}
+/* period range from the query, defaulting to last full month */
+function gstPeriod(q) {
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth();
+  return { d, y, m, from: q.get('from') || DB.toISO(new Date(y, m - 1, 1)), to: q.get('to') || DB.toISO(new Date(y, m, 0)) };
+}
+function gstPeriodCard(from, to, page) {
+  return `<div class="card"><div class="fields"><div><label class="l">FROM date</label><input class="f" type="date" id="pF" value="${esc(from)}"></div><div><label class="l">TO date</label><input class="f" type="date" id="pT" value="${esc(to)}"></div></div>
+    <div class="chips" style="margin-top:10px"><button class="chip" data-p="0">This month</button><button class="chip" data-p="1">Last month</button></div></div>`;
+}
+function wireGstPeriod(page, from, to) {
+  const { y, m, d } = gstPeriod(new URLSearchParams());
+  $('pF').onchange = $('pT').onchange = () => go(page, { from: $('pF').value, to: $('pT').value });
+  document.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const v = +c.dataset.p; go(page, { from: DB.toISO(new Date(y, m - v, 1)), to: DB.toISO(v ? new Date(y, m, 0) : d) }); });
+}
+
+/* ===================== GSTR-3B (tax payable summary) =====================
+   Output tax (sales) − Input tax credit (purchases) = net tax to pay.
+   Intra-state model: the app records CGST+SGST (no IGST column), and both
+   sales 'net' and purchase 'net' INCLUDE GST, so taxable = net ÷ (1+rate%). */
+PAGES.gstr3b = q => {
+  const { from, to } = gstPeriod(q);
+  setTop('GSTR-3B', `<button class="btn" id="g3Xls">⬇ <span class="lbl">Excel</span></button>`);
+  const R = n => DB.r2x(n);
+  const si = DB.D.saleItems.filter(x => x.item && (x.date || '') >= from && (x.date || '') <= to);
+  let oTx = 0, oC = 0, oS = 0, oNilEx = 0;
+  si.forEach(x => { const g = N(x.gst), net = N(x.net); if (g > 0) { const tx = net / (1 + g / 100); oTx += tx; oC += (net - tx) / 2; oS += (net - tx) / 2; } else oNilEx += net; });
+  const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
+  let iTx = 0, iC = 0, iS = 0;
+  pu.forEach(l => { const g = N(l.cgst) + N(l.sgst), net = N(l.net); if (g > 0) { const tx = net / (1 + g / 100); iTx += tx; iC += (net - tx) / 2; iS += (net - tx) / 2; } });
+  oTx = R(oTx); oC = R(oC); oS = R(oS); oNilEx = R(oNilEx); iTx = R(iTx); iC = R(iC); iS = R(iS);
+  const payC = R(Math.max(0, oC - iC)), payS = R(Math.max(0, oS - iS));
+  const carryC = R(Math.max(0, iC - oC)), carryS = R(Math.max(0, iS - oS));
+  const money2 = n => DB.r2x(n).toFixed(2);
+  $('page').innerHTML = gstNav('gstr3b') + gstPeriodCard(from, to, 'gstr3b') +
+    `<div class="note">GSTR-3B · ${DB.showDate(from)} to ${DB.showDate(to)} · ${si.length} sold line(s), ${pu.length} purchase line(s)</div>
+    <div class="card"><h2>3.1 Outward supplies (tax you collected)</h2>
+      ${table('g3o', [{ h: 'Nature of supply', f: r => r[0] }, { h: 'Taxable value', n: 1, f: r => r[1] }, { h: 'IGST', n: 1, f: r => r[2] }, { h: 'CGST', n: 1, f: r => r[3] }, { h: 'SGST', n: 1, f: r => r[4] }],
+        [['(a) Taxable outward supplies', money2(oTx), '0.00', money2(oC), money2(oS)], ['(c) Nil-rated / exempted', money2(oNilEx), '0.00', '0.00', '0.00']], {})}</div>
+    <div class="card"><h2>4. Eligible ITC (tax you paid on purchases)</h2>
+      ${table('g3i', [{ h: 'Details', f: r => r[0] }, { h: 'Taxable value', n: 1, f: r => r[1] }, { h: 'IGST', n: 1, f: r => r[2] }, { h: 'CGST', n: 1, f: r => r[3] }, { h: 'SGST', n: 1, f: r => r[4] }],
+        [['(A)(5) All other ITC (as per your purchase books)', money2(iTx), '0.00', money2(iC), money2(iS)]], {})}
+      <p class="muted small">This is ITC from your purchase bills. You can claim only what also appears in your GSTR-2B — check the <b>ITC / 2B match</b> tab before filing.</p></div>
+    <div class="card"><h2>Tax payable this period = Output − ITC</h2>
+      ${table('g3p', [{ h: 'Head', f: r => r[0] }, { h: 'Output tax', n: 1, f: r => r[1] }, { h: 'ITC', n: 1, f: r => r[2] }, { h: 'Net payable (cash)', n: 1, f: r => r[3] }],
+        [['CGST', money2(oC), money2(iC), money2(payC)], ['SGST', money2(oS), money2(iS), money2(payS)]],
+        { foot: ['TOTAL', money2(oC + oS), money2(iC + iS), money2(payC + payS)] })}
+      ${(carryC + carryS) > 0 ? `<p class="note warn">Your ITC is more than the tax due. About ₹${money2(carryC + carryS)} credit carries forward to next month (CGST ₹${money2(carryC)}, SGST ₹${money2(carryS)}).</p>` : ''}
+      <p class="muted small">Intra-state model (CGST+SGST). If this shop has inter-state (IGST) sales or purchases, those need manual entry on the portal. Always verify before filing — you are responsible for the return.</p></div>`;
+  wireGstPeriod('gstr3b', from, to);
+  $('g3Xls').onclick = async () => {
+    await Importer.loadXLSX();
+    const wb = XLSX.utils.book_new();
+    const aoa = [['GSTR-3B summary'], ['From ' + DB.showDate(from) + ' to ' + DB.showDate(to)], [],
+      ['3.1 Outward supplies', 'Taxable', 'IGST', 'CGST', 'SGST'],
+      ['(a) Taxable outward', oTx, 0, oC, oS], ['(c) Nil/exempted', oNilEx, 0, 0, 0], [],
+      ['4. Eligible ITC (books)', 'Taxable', 'IGST', 'CGST', 'SGST'],
+      ['(A)(5) All other ITC', iTx, 0, iC, iS], [],
+      ['Tax payable', 'Output', 'ITC', 'Net payable'],
+      ['CGST', oC, iC, payC], ['SGST', oS, iS, payS], ['TOTAL', oC + oS, iC + iS, payC + payS]];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'GSTR-3B');
+    XLSX.writeFile(wb, 'GSTR3B_' + from + '_' + to + '.xlsx');
+  };
+};
+
+/* ===================== ITC / GSTR-2B match =====================
+   Import the GSTR-2B JSON the owner downloads from the GST portal, then match it
+   against purchase bills. You can claim ITC only for bills that also appear in
+   2B (i.e. the supplier actually filed). */
+const invN = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function parse2B(obj) {
+  const out = [];
+  const root = (obj && obj.data) ? obj.data : (obj || {});
+  const dd = root.docdata || root || {};
+  const b2b = dd.b2b || root.b2b || [];
+  for (const sup of b2b) {
+    const gstin = String(sup.ctin || sup.gstin || '').toUpperCase();
+    const trdnm = sup.trdnm || sup.trade_name || '';
+    for (const iv of (sup.inv || sup.invoices || [])) {
+      let igst = 0, cgst = 0, sgst = 0, cess = 0, txval = 0;
+      for (const it of (iv.itms || [])) { const d = it.itm_det || it; igst += N(d.igst); cgst += N(d.cgst); sgst += N(d.sgst); cess += N(d.cess); txval += N(d.txval); }
+      out.push({ gstin, trdnm, inum: String(iv.inum || ''), dt: iv.dt || '', val: N(iv.val), txval: DB.r2x(txval), igst: DB.r2x(igst), cgst: DB.r2x(cgst), sgst: DB.r2x(sgst), cess: DB.r2x(cess), itc: String(iv.itcavl || 'Y').toUpperCase() !== 'N' });
+    }
+  }
+  return out;
+}
+PAGES.itc = q => {
+  const { from, to } = gstPeriod(q);
+  const fp = from.slice(5, 7) + from.slice(0, 4);
+  setTop('ITC / 2B match');
+  const m2 = n => DB.r2x(n).toFixed(2);
+  const gstinOf = {}; DB.D.parties.forEach(p => { gstinOf[DB.normKey(p.name)] = String(p.gstin || '').toUpperCase(); });
+  // purchase bills in the period, grouped by supplier + invoice
+  const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
+  const books = new Map();
+  pu.forEach(l => { const g = N(l.cgst) + N(l.sgst), net = N(l.net), tx = g > 0 ? net / (1 + g / 100) : net, tax = net - tx;
+    const key = l.distributor + '|' + invN(l.invoiceNo);
+    const b = books.get(key) || { distributor: l.distributor, gstin: gstinOf[l.distributor] || '', invoiceNo: l.invoiceNo, taxable: 0, cgst: 0, sgst: 0 };
+    b.taxable += tx; b.cgst += tax / 2; b.sgst += tax / 2; books.set(key, b); });
+  const twoB = DB.getSetting('gstr2b_' + fp, []) || [];
+  const byKey = new Map(); twoB.forEach(r => byKey.set(r.gstin + '|' + invN(r.inum), r));
+  let bookC = 0, bookS = 0, eligC = 0, eligS = 0, heldC = 0, heldS = 0;
+  const matched = [], missB = []; const used = new Set();
+  for (const b of books.values()) {
+    bookC += b.cgst; bookS += b.sgst;
+    const r = byKey.get(b.gstin + '|' + invN(b.invoiceNo));
+    if (r) { used.add(b.gstin + '|' + invN(b.invoiceNo)); matched.push({ b, r }); if (r.itc) { eligC += r.cgst; eligS += r.sgst; } else { heldC += r.cgst; heldS += r.sgst; } }
+    else { missB.push(b); heldC += b.cgst; heldS += b.sgst; }
+  }
+  const missInBooks = twoB.filter(r => !used.has(r.gstin + '|' + invN(r.inum)));
+  const imported = twoB.length;
+  const cardImport = `<div class="card"><h2>GSTR-2B for ${fp}</h2>
+    <p class="small" style="margin-top:0">Download <b>GSTR-2B → JSON</b> for this month from the GST portal, then import it here to see which purchase bills you can claim ITC on.</p>
+    <div class="row-flex"><button class="btn pri" id="itcImp">⬆ Import GSTR-2B JSON</button>${imported ? `<button class="btn" id="itcClr">Remove imported 2B</button>` : ''}<span class="small muted">${imported ? imported + ' supplier invoice(s) imported' : 'Nothing imported yet'}</span></div></div>`;
+  const summary = `<div class="card"><h2>ITC summary · ${DB.showDate(from)} to ${DB.showDate(to)}</h2>
+    ${table('itSum', [{ h: 'Head', f: r => r[0] }, { h: 'ITC in your books', n: 1, f: r => r[1] }, { h: 'Eligible (in 2B)', n: 1, f: r => r[2] }, { h: 'Not yet available', n: 1, f: r => r[3] }],
+      [['CGST', m2(bookC), m2(eligC), m2(heldC)], ['SGST', m2(bookS), m2(eligS), m2(heldS)]],
+      { foot: ['TOTAL', m2(bookC + bookS), m2(eligC + eligS), m2(heldC + heldS)] })}
+    <p class="muted small">Claim the <b>Eligible (in 2B)</b> amount in GSTR-3B box 4. "Not yet available" is ITC your supplier hasn't filed — don't claim it this month.</p></div>`;
+  const tMatched = `<div class="card"><h2>✅ Matched — safe to claim <span class="sub">${matched.length}</span></h2>
+    ${matched.length ? table('itM', [{ h: 'Supplier', f: x => esc(x.b.distributor) }, { h: 'Invoice', f: x => esc(x.b.invoiceNo) }, { h: 'Books CGST+SGST', n: 1, f: x => m2(x.b.cgst + x.b.sgst) }, { h: '2B CGST+SGST', n: 1, f: x => m2(x.r.cgst + x.r.sgst) }, { h: 'ITC', f: x => x.r.itc ? '✅' : '⛔ blocked' }], matched, {}) : '<div class="empty">No matches yet — import GSTR-2B above.</div>'}</div>`;
+  const tMissB = `<div class="card"><h2>⚠ In your books, not in 2B <span class="sub">${missB.length}</span></h2>
+    <p class="small muted" style="margin-top:0">Supplier hasn't filed these yet (or GSTIN/invoice differs). Don't claim ITC until they appear in 2B; follow up with the supplier.</p>
+    ${missB.length ? table('itB', [{ h: 'Supplier', f: b => esc(b.distributor) }, { h: 'GSTIN', f: b => esc(b.gstin || '—') }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'CGST+SGST', n: 1, f: b => m2(b.cgst + b.sgst) }], missB, {}) : '<div class="empty">Nothing — every purchase is in 2B.</div>'}</div>`;
+  const tMissBooks = `<div class="card"><h2>📥 In 2B, not in your books <span class="sub">${missInBooks.length}</span></h2>
+    <p class="small muted" style="margin-top:0">Suppliers filed these but you haven't entered the bill. Enter them in Bill Entry so stock and ITC are complete.</p>
+    ${missInBooks.length ? table('itK', [{ h: 'Supplier', f: r => esc(r.trdnm || r.gstin) }, { h: 'GSTIN', f: r => esc(r.gstin) }, { h: 'Invoice', f: r => esc(r.inum) }, { h: 'Date', f: r => esc(r.dt) }, { h: 'CGST+SGST', n: 1, f: r => m2(r.cgst + r.sgst) }], missInBooks, {}) : '<div class="empty">Nothing — 2B has nothing extra.</div>'}</div>`;
+  $('page').innerHTML = gstNav('itc') + gstPeriodCard(from, to, 'itc') + cardImport + summary + tMatched + tMissB + tMissBooks;
+  wireGstPeriod('itc', from, to);
+  $('itcImp').onclick = async () => {
+    const files = await pickFile('.json,application/json'); const f = files && files[0]; if (!f) return;
+    try {
+      const obj = JSON.parse(await f.text());
+      const arr = parse2B(obj);
+      if (!arr.length) return toast('No supplier invoices found. Make sure it is the GSTR-2B JSON downloaded from the portal.', 7000);
+      await DB.setSetting('gstr2b_' + fp, arr);
+      toast('Imported ' + arr.length + ' supplier invoice(s) from GSTR-2B for ' + fp + '.');
+      go('itc', { from, to });
+    } catch (e) { toast('Could not read that file: ' + e.message, 7000); }
+  };
+  if ($('itcClr')) $('itcClr').onclick = async () => { await DB.setSetting('gstr2b_' + fp, []); toast('Removed imported 2B for ' + fp); go('itc', { from, to }); };
 };
 
 window.Sales = { saleNet, saleTotals, lineQty, billQty, nextInvoiceNo, rupeesInWords, printInvoice, viewInvoice, DEFAULT_TERMS };
