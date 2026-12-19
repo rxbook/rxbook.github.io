@@ -35,7 +35,7 @@ function payDirectUpi() {
   const enc = encodeURIComponent;
   let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc('Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''));
   const am = upiAmount();
-  if (am > 0) link += '&am=' + am;
+  if (am > 0) link += '&am=' + Number(am).toFixed(2);   // UPI wants a 2-decimal amount, e.g. 10.00
   location.href = link;      // opens Google Pay / any UPI app on the phone
 }
 
