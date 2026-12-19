@@ -30,18 +30,22 @@ const UPI_PRICE_SCAN = 3600;        // renewal price (₹) for a shop with bill 
 function upiOn() { return /@/.test(UPI_VPA) && !/REPLACE-?ME/i.test(UPI_VPA); }
 /* charge more if this shop's licence has scanning on */
 function upiAmount() { return (LIC.info && LIC.info.scan) ? UPI_PRICE_SCAN : UPI_PRICE; }
-/* the upi:// payment link (opens a UPI app on a phone; also encoded into the QR) */
-function upiLink() {
+/* note shown in your UPI app when a shop pays — tells you the shop and the purpose */
+function upiNote() { return 'Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''); }
+function upiUpgradeNote() { return 'Pharmacy Bill UPGRADE to scanning ' + (LIC.info ? LIC.info.shop : ''); }
+/* the upi:// payment link (opens a UPI app on a phone; also encoded into the QR).
+   amount/note are optional overrides so the same code can build an upgrade payment. */
+function upiLink(amount, note) {
   const enc = encodeURIComponent;
-  let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc('Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''));
-  const am = upiAmount();
+  const am = (amount != null) ? amount : upiAmount();
+  let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc(note || upiNote());
   if (am > 0) link += '&am=' + Number(am).toFixed(2);   // UPI wants a 2-decimal amount, e.g. 10.00
   return link;
 }
-function payDirectUpi() { if (upiOn()) location.href = upiLink(); }   // phone: opens the UPI app
+function payDirectUpi(amount, note) { if (upiOn()) location.href = upiLink(amount, note); }   // phone: opens the UPI app
 /* a scannable QR image (GIF data URL) of the payment link, for laptops */
-function upiQrDataUrl() {
-  try { const q = (typeof qrcode !== 'undefined') ? qrcode : (window.qrcode); const qr = q(0, 'M'); qr.addData(upiLink()); qr.make(); return qr.createDataURL(6, 2); }
+function upiQrDataUrl(amount, note) {
+  try { const q = (typeof qrcode !== 'undefined') ? qrcode : (window.qrcode); const qr = q(0, 'M'); qr.addData(upiLink(amount, note)); qr.make(); return qr.createDataURL(6, 2); }
   catch (e) { return ''; }
 }
 
@@ -196,10 +200,25 @@ function renewDialog() {
          <p class="muted small" style="margin:8px 0 0">After paying, tell your provider — they'll send your renewal code.</p>
        </div>`
     : '';
-  const divider = (pay || upi) ? `<div class="row-flex" style="align-items:center;gap:8px;margin:4px 0 10px"><hr style="flex:1;border:none;border-top:1px solid var(--line)"><span class="muted small">or</span><hr style="flex:1;border:none;border-top:1px solid var(--line)"></div>` : '';
+  // Upgrade to bill scanning — shown only to shops that do NOT already have scanning.
+  const showUpgrade = upiOn() && LIC.info && !LIC.info.scan;
+  const upgrade = showUpgrade
+    ? `<details style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px">
+         <summary style="cursor:pointer;font-weight:600">✨ Want automatic bill scanning? Upgrade for ₹${UPI_PRICE_SCAN}</summary>
+         <div style="text-align:center;margin-top:10px">
+           <div class="muted small" style="margin:0 0 8px">Pay ₹${UPI_PRICE_SCAN} for a 1-year plan <b>with bill scanning</b>. Scanning turns on after your provider sends you the new code.</div>
+           <img id="upQr" alt="UPI QR code" style="width:180px;height:180px;image-rendering:pixelated;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box">
+           <div class="small" style="margin:8px 0 2px">📱 On a phone: tap the button below.<br>💻 On a computer: scan this QR with Google Pay / any UPI app.</div>
+           <div class="small" style="margin:6px 0">UPI ID: <b>${esc(UPI_VPA)}</b> <button class="btn sm" id="upCopyVpa" type="button">Copy</button></div>
+           <button class="btn pri sm" id="upUpi" type="button">Open UPI app on this phone</button>
+           <p class="muted small" style="margin:8px 0 0">After paying, tell your provider you upgraded — they'll send a scanning code to paste below.</p>
+         </div>
+       </details>`
+    : '';
+  const divider = (pay || upi || upgrade) ? `<div class="row-flex" style="align-items:center;gap:8px;margin:4px 0 10px"><hr style="flex:1;border:none;border-top:1px solid var(--line)"><span class="muted small">or</span><hr style="flex:1;border:none;border-top:1px solid var(--line)"></div>` : '';
   modal(`<h3>Renew licence <button class="btn sm x" onclick="closeModal()">✕</button></h3>
     <p class="small muted">Shop: <b>${esc(LIC.info ? LIC.info.shop : '')}</b>${LIC.info ? ' · current expiry ' + esc(DB.showDate(LIC.info.exp)) : ''}.</p>
-    ${pay}${upi}${divider}
+    ${pay}${upi}${upgrade}${divider}
     <label class="l">${(pay || upi) ? 'Have a renewal code?' : 'Renewal code'}</label><textarea class="f" id="rnCode" rows="3" autocomplete="off" placeholder="Paste the renewal code from your provider"></textarea>
     <div id="rnMsg" class="small" style="margin:8px 0;min-height:18px"></div>
     <div class="row-flex" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="rnGo">Apply code</button></div>`);
@@ -208,6 +227,11 @@ function renewDialog() {
     $('rnUpi').onclick = () => payDirectUpi();
     const qimg = $('rnQr'); if (qimg) { const u = upiQrDataUrl(); if (u) qimg.src = u; else qimg.style.display = 'none'; }
     const cvp = $('rnCopyVpa'); if (cvp) cvp.onclick = () => { try { navigator.clipboard.writeText(UPI_VPA); toast('UPI ID copied'); } catch (e) { toast(UPI_VPA); } };
+  }
+  if (showUpgrade) {
+    const upBtn = $('upUpi'); if (upBtn) upBtn.onclick = () => payDirectUpi(UPI_PRICE_SCAN, upiUpgradeNote());
+    const upImg = $('upQr'); if (upImg) { const u = upiQrDataUrl(UPI_PRICE_SCAN, upiUpgradeNote()); if (u) upImg.src = u; else upImg.style.display = 'none'; }
+    const upc = $('upCopyVpa'); if (upc) upc.onclick = () => { try { navigator.clipboard.writeText(UPI_VPA); toast('UPI ID copied'); } catch (e) { toast(UPI_VPA); } };
   }
   $('rnGo').onclick = async () => {
     $('rnMsg').innerHTML = '<span class="spin"></span> Checking…';

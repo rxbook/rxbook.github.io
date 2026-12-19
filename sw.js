@@ -2,7 +2,7 @@
    App files: ALWAYS revalidated against the network when online (so updates show at once,
    even behind GitHub Pages / browser HTTP caching); saved copy is used only when offline.
    Google/Gemini requests are never cached. */
-const VERSION = 'pb-v54';
+const VERSION = 'pb-v55';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/qrcode.js', 'js/db.js', 'js/h1.js', 'js/license.js', 'js/import.js', 'js/ai.js', 'js/app.js', 'js/sales.js', 'js/sync.js', 'js/scanner.js', 'js/compare.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 // Cache fresh copies on install (bypass the HTTP cache so a new version never installs stale files).
 self.addEventListener('install', e => e.waitUntil(
