@@ -79,6 +79,9 @@ const LIC = {
 
 /* Does this shop's licence include bill scanning? (The Worker also verifies this server-side.) */
 function canScan() { return !!(LIC.info && LIC.info.scan) && !LIC.readOnly && !LIC.tampered(); }
+/* Is bill scanning part of this shop's PLAN? (used to show/hide the scanning features in the UI;
+   true even if the licence is currently expired/read-only — a scan shop still "owns" the feature) */
+function scanPlan() { return !!(LIC.info && LIC.info.scan); }
 /* The signed licence code, sent to the reader service so it can verify the scan entitlement. */
 function scanToken() { return (LIC.info && LIC.info.code) || ''; }
 
@@ -316,5 +319,5 @@ async function licenseStart() {
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, upiAmount, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanPlan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, upiAmount, LICENSE_PUBKEY };
 window.renewDialog = renewDialog;

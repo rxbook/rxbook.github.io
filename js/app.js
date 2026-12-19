@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v58';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v59';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -47,6 +47,9 @@ const NAV = [
   ['grp', 'Stock'], ['stock', 'Stocks', '📦'], ['medicine', 'Medicine Search', '🔍'], ['expiry', 'Expiry Search', '⏳'],
   ['grp', 'Setup'], ['compare', 'Compare AI', '🆚'], ['settings', 'Settings & data', '⚙'],
 ];
+/* Does this shop's PLAN include bill scanning? "Scan bills" stays visible to EVERY shop, but a
+   standard ₹2400 shop sees a locked "upgrade to scanning" screen instead of the scanning tools. */
+function scanOK() { return !!(window.License && License.scanPlan && License.scanPlan()); }
 function renderNav() {
   const cur = route().page, waiting = DB.D.inbox.filter(x => x.status === 'ready').length;
   $('nav').innerHTML = NAV.filter(n => n[0] !== 'compare').map(n => n[0] === 'grp' ? `<div class="grp">${n[1]}</div>` :
@@ -101,7 +104,7 @@ PAGES.dashboard = () => {
     $('page').innerHTML = `<div class="card" style="max-width:720px"><h2>Welcome 👋</h2>
       <p>Start by importing your existing Excel workbook (<b>PHARMACY_BILL.xlsm</b>). All distributors, bills, stock and adjustments are copied into this app. The file stays on this device.</p>
       <div class="row-flex"><button class="btn pri" id="dImp">⬆ Import Excel workbook</button><button class="btn" onclick="go('settings')">Settings</button></div>
-      <p class="muted small" style="margin-top:14px">Then upload or scan your bills — they are read and filled in automatically.</p></div>`;
+      <p class="muted small" style="margin-top:14px">${scanOK() ? 'Then upload or scan your bills — they are read and filled in automatically.' : 'Then record your purchase bills in <b>Bill Entry</b>.'}</p></div>`;
     $('dImp').onclick = importExcelFlow; return;
   }
   const st = DB.stock().rows, now = new Date(), ym = now.getFullYear() * 100 + now.getMonth() + 1;
@@ -163,6 +166,17 @@ function scanBlockedMsg() {
   return 'Automatic reading is not switched on yet. You can still upload or scan bills and type them in; they will be read automatically once it is enabled.';
 }
 PAGES.scan = () => {
+  if (!scanOK()) {   // standard (non-scan) plan: the whole scanning feature is locked
+    setTop('Scan bills', '');
+    $('page').innerHTML = `<div class="card" style="max-width:520px;margin:18px auto;text-align:center">
+      <div style="font-size:42px">📷</div>
+      <h2 style="margin:6px 0">Bill scanning is a premium feature</h2>
+      <p class="muted">Reading bills automatically — upload a PDF, pull from a Google Drive folder, or snap a photo and it types the whole bill for you — is part of the <b>scanning plan</b>.</p>
+      <p class="muted small">Your shop is on the standard plan. You can still record bills yourself in <a href="#/bill">Bill Entry</a>.</p>
+      <div style="margin-top:14px"><button class="btn pri" onclick="License.renewDialog()">✨ Upgrade to scanning</button></div>
+    </div>`;
+    return;
+  }
   setTop('Scan bills', `<button class="btn" id="readAll">✨ <span class="lbl">Read all new</span></button>`);
   const hasKey = scanReady(), prov = AI.activeProvider(), hasDrive = !!(DB.getSetting('driveClientId') && DB.getSetting('driveFolder'));
   const q = DB.D.inbox.slice().sort((a, b) => (b.added || 0) - (a.added || 0));
@@ -198,6 +212,7 @@ PAGES.scan = () => {
 /* One-tap: open the camera, read the bill with Gemini, and jump straight to the
    review filed under the matched distributor. */
 async function scanBillNow() {
+  if (!scanOK()) { toast('Bill scanning is part of the scanning plan. Open Scan bills to upgrade.', 4000); return go('scan'); }
   if (!License.guardWrite()) return;
   let blob = null;
   if (window.Scanner && Scanner.available()) {
