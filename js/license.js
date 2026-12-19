@@ -23,7 +23,7 @@ function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
    Leave UPI_VPA empty to hide this button. */
 // ↓↓↓ When your separate account is ready, put its UPI id here and publish.
 // Until you replace REPLACE-ME@upi the button stays OFF, so shops see nothing.
-const UPI_VPA = 'REPLACE-ME@upi';   // e.g. 'yourname@okhdfcbank'  (use your SEPARATE account, not your private one)
+const UPI_VPA = 'deypralay369-2@okicici';   // your separate-account Google Pay / UPI id
 const UPI_NAME = 'Pharmacy Bill';   // name shown in the shop's UPI app when they pay you
 const UPI_PRICE = 2400;             // renewal price (₹) for a normal shop (scanning OFF)
 const UPI_PRICE_SCAN = 3600;        // renewal price (₹) for a shop with bill scanning ON
@@ -275,5 +275,5 @@ async function licenseStart() {
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, upiAmount, LICENSE_PUBKEY };
 window.renewDialog = renewDialog;
