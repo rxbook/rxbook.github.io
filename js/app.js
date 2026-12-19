@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v59';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v60';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -173,7 +173,7 @@ PAGES.scan = () => {
       <h2 style="margin:6px 0">Bill scanning is a premium feature</h2>
       <p class="muted">Reading bills automatically — upload a PDF, pull from a Google Drive folder, or snap a photo and it types the whole bill for you — is part of the <b>scanning plan</b>.</p>
       <p class="muted small">Your shop is on the standard plan. You can still record bills yourself in <a href="#/bill">Bill Entry</a>.</p>
-      <div style="margin-top:14px"><button class="btn pri" onclick="License.renewDialog()">✨ Upgrade to scanning</button></div>
+      <div style="margin-top:14px"><button class="btn pri" onclick="License.renewDialog({upgrade:1})">✨ Upgrade to scanning</button></div>
     </div>`;
     return;
   }
