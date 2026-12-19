@@ -25,8 +25,8 @@ function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
 // Until you replace REPLACE-ME@upi the button stays OFF, so shops see nothing.
 const UPI_VPA = 'deypralay369-2@okicici';   // your separate-account Google Pay / UPI id
 const UPI_NAME = 'Pharmacy Bill';   // name shown in the shop's UPI app when they pay you
-const UPI_PRICE = 2400;             // renewal price (₹) for a normal shop (scanning OFF)
-const UPI_PRICE_SCAN = 3600;        // renewal price (₹) for a shop with bill scanning ON
+const UPI_PRICE = 10;               // TEMP TEST — restore to 2400 after testing
+const UPI_PRICE_SCAN = 10;          // TEMP TEST — restore to 3600 after testing
 function upiOn() { return /@/.test(UPI_VPA) && !/REPLACE-?ME/i.test(UPI_VPA); }
 /* charge more if this shop's licence has scanning on */
 function upiAmount() { return (LIC.info && LIC.info.scan) ? UPI_PRICE_SCAN : UPI_PRICE; }
