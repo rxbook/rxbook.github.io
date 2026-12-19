@@ -3,7 +3,7 @@
 
    What it does
    ------------
-   • Takes an online renewal PAYMENT from a shop (via PhonePe) and, ONLY after the
+   • Takes an online renewal PAYMENT from a shop (via Cashfree) and, ONLY after the
      payment is confirmed, creates (signs) a fresh licence for that shop and hands
      it back to the app, which activates itself. No manual code needed.
    • This worker holds the PRIVATE signing key as a secret (LICENCE_PRV). The app
@@ -12,7 +12,7 @@
 
    The app (js/license.js) calls:
      POST /renew/start   {shop, id, curExp, returnUrl, token}
-         -> {redirectUrl, merchantOrderId}   (app sends the shop to PhonePe)
+         -> {redirectUrl, merchantOrderId}   (app sends the shop to Cashfree)
      POST /renew/status  {merchantOrderId, token}
          -> {state, licence?, exp?}           (after paying; licence = signed code)
      GET  /licence?id=<id>&token=...
@@ -23,8 +23,8 @@
      POST /admin/shop    header x-admin-token: <ADMIN_TOKEN>
          {id, shop, exp, months, amount, scan, scanCap}
 
-   PhonePe may also call (optional reliability backstop):
-     POST /phonepe/callback   (webhook; marks paid + pre-mints the licence)
+   Cashfree may also call (optional reliability backstop):
+     POST /cashfree/callback   (webhook; marks paid + pre-mints the licence)
 
    Set-up: see license-service/README.md.
    ============================================================================ */
@@ -60,8 +60,8 @@ export default {
       // ---- app: fetch a licence already issued (e.g. after the webhook) ----
       if (path === '/licence' && request.method === 'GET') return await licenceGet(url, env, cors);
 
-      // ---- PhonePe: server-to-server payment webhook (optional) ----
-      if (path === '/phonepe/callback' && request.method === 'POST') return await phonepeCallback(request, env, cors);
+      // ---- Cashfree: server-to-server payment webhook (optional) ----
+      if (path === '/cashfree/callback' && request.method === 'POST') return await cashfreeWebhook(request, env, cors);
 
       return json({ error: 'not found' }, 404, cors);
     } catch (e) {
@@ -180,11 +180,11 @@ async function renewStart(request, env, cors) {
   const merchantOrderId = 'PB' + key.replace(/[^A-Za-z0-9]/g, '').slice(0, 10) + Date.now().toString(36);
   await env.LICENCES.put('order:' + merchantOrderId, JSON.stringify({ key, id: licId, shop: shopName, amount, months, state: 'PENDING', issued: false, ts: Date.now() }), { expirationTtl: 3 * 86400 });
 
-  const redirectUrl = await phonepeCreatePayment(env, {
-    merchantOrderId,
-    amountPaise: Math.round(amount * 100),
-    redirectUrl: returnUrl + (returnUrl.indexOf('?') < 0 ? '?' : '&') + 'pbpay=' + merchantOrderId,
-    note: 'Pharmacy Bill renewal — ' + shopName,
+  const redirectUrl = await cashfreeCreateLink(env, {
+    linkId: merchantOrderId,
+    amount,
+    returnUrl: returnUrl + (returnUrl.indexOf('?') < 0 ? '?' : '&') + 'pbpay=' + merchantOrderId,
+    note: 'Pharmacy Bill renewal - ' + shopName,
   });
 
   return json({ redirectUrl, merchantOrderId, amount }, 200, cors);
@@ -206,7 +206,7 @@ async function renewStatus(request, env, cors) {
     return json({ state: 'COMPLETED', licence: lic ? lic.code : '', exp: lic ? lic.exp : '' }, 200, cors);
   }
 
-  const state = await phonepeOrderState(env, moid);
+  const state = await cashfreeLinkStatus(env, moid);
   if (state !== 'COMPLETED') return json({ state }, 200, cors);
 
   const lic = await issueForOrder(env, moid, order);
@@ -238,83 +238,75 @@ async function licenceGet(url, env, cors) {
   return json({ licence: lic ? lic.code : '', exp: lic ? lic.exp : '' }, 200, cors);
 }
 
-/* ------------------------------------------------------------ PhonePe (v2) */
-/* Standard Checkout v2. Bases default to production; override in [vars] for the
-   sandbox. Credentials (client id/secret) are Worker secrets. */
-function ppBase(env) { return (env.PHONEPE_ENV === 'sandbox') ? 'https://api-preprod.phonepe.com/apis/pg-sandbox' : 'https://api.phonepe.com/apis/pg'; }
-function ppAuthBase(env) { return (env.PHONEPE_ENV === 'sandbox') ? 'https://api-preprod.phonepe.com/apis/pg-sandbox' : 'https://api.phonepe.com/apis/identity-manager'; }
-
-async function phonepeToken(env) {
-  // cache the OAuth token in KV until shortly before it expires
-  const cached = await env.LICENCES.get('oauth', 'json');
-  if (cached && cached.token && cached.exp > Date.now() + 60000) return cached.token;
-  if (!env.PHONEPE_CLIENT_ID || !env.PHONEPE_CLIENT_SECRET) throw httpErr('PhonePe credentials are not set', 500);
-  const body = new URLSearchParams({
-    client_id: env.PHONEPE_CLIENT_ID,
-    client_secret: env.PHONEPE_CLIENT_SECRET,
-    client_version: String(env.PHONEPE_CLIENT_VERSION || '1'),
-    grant_type: 'client_credentials',
-  });
-  const r = await fetch(ppAuthBase(env) + '/v1/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw httpErr('PhonePe auth failed' + (j.message ? ': ' + j.message : ''), 502);
-  const expMs = (Number(j.expires_at) ? Number(j.expires_at) * 1000 : Date.now() + (Number(j.expires_in) || 3000) * 1000);
-  await env.LICENCES.put('oauth', JSON.stringify({ token: j.access_token, exp: expMs }), { expirationTtl: 3300 });
-  return j.access_token;
-}
-
-async function phonepeCreatePayment(env, { merchantOrderId, amountPaise, redirectUrl, note }) {
-  const token = await phonepeToken(env);
-  const payload = {
-    merchantOrderId,
-    amount: amountPaise,
-    expireAfter: 1200,
-    metaInfo: { udf1: merchantOrderId },
-    paymentFlow: { type: 'PG_CHECKOUT', message: note || 'Renewal', merchantUrls: { redirectUrl } },
+/* ------------------------------------------------------------ Cashfree (PG) */
+/* Cashfree Payment Links. No OAuth — the client id/secret are sent as headers.
+   Base defaults to production; set CF_ENV="sandbox" while testing.
+   Docs: https://www.cashfree.com/docs/api-reference/payments/latest/payment-links */
+function cfBase(env) { return (env.CF_ENV === 'sandbox') ? 'https://sandbox.cashfree.com/pg' : 'https://api.cashfree.com/pg'; }
+function cfHeaders(env) {
+  if (!env.CF_CLIENT_ID || !env.CF_CLIENT_SECRET) throw httpErr('Cashfree credentials are not set', 500);
+  return {
+    'content-type': 'application/json',
+    'x-client-id': env.CF_CLIENT_ID,
+    'x-client-secret': env.CF_CLIENT_SECRET,
+    'x-api-version': String(env.CF_API_VERSION || '2022-09-01'),
   };
-  const r = await fetch(ppBase(env) + '/checkout/v2/pay', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'Authorization': 'O-Bearer ' + token },
-    body: JSON.stringify(payload),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.redirectUrl) throw httpErr('PhonePe could not start the payment' + (j.message ? ': ' + j.message : ''), 502);
-  return j.redirectUrl;
 }
 
-async function phonepeOrderState(env, merchantOrderId) {
-  const token = await phonepeToken(env);
-  const r = await fetch(ppBase(env) + '/checkout/v2/order/' + encodeURIComponent(merchantOrderId) + '/status', {
-    method: 'GET', headers: { 'Authorization': 'O-Bearer ' + token },
-  });
+async function cashfreeCreateLink(env, { linkId, amount, returnUrl, note }) {
+  const payload = {
+    link_id: linkId,
+    link_amount: Number(amount),
+    link_currency: 'INR',
+    link_purpose: note || 'Pharmacy Bill renewal',
+    customer_details: { customer_phone: String(env.CF_DEFAULT_PHONE || '9999999999') },
+    link_notify: { send_sms: false, send_email: false },
+    link_auto_reminders: false,
+    link_meta: { return_url: returnUrl },
+    link_expiry_time: new Date(Date.now() + 30 * 60000).toISOString(),   // 30 minutes
+  };
+  const r = await fetch(cfBase(env) + '/links', { method: 'POST', headers: cfHeaders(env), body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.link_url) throw httpErr('Cashfree could not start the payment' + (j.message ? ': ' + j.message : ''), 502);
+  return j.link_url;
+}
+
+async function cashfreeLinkStatus(env, linkId) {
+  const r = await fetch(cfBase(env) + '/links/' + encodeURIComponent(linkId), { method: 'GET', headers: cfHeaders(env) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw httpErr('could not check payment' + (j.message ? ': ' + j.message : ''), 502);
-  return String(j.state || 'PENDING').toUpperCase();   // PENDING | COMPLETED | FAILED
+  const s = String(j.link_status || '').toUpperCase();     // ACTIVE | PAID | EXPIRED | CANCELLED
+  if (s === 'PAID') return 'COMPLETED';
+  if (s === 'EXPIRED' || s === 'CANCELLED') return 'FAILED';
+  return 'PENDING';
 }
 
-/* Optional webhook: PhonePe sends an Authorization header = sha256(user:pass)
-   that you set in the PhonePe dashboard and here (PHONEPE_WH_USER/PHONEPE_WH_PASS).
-   On a completed payment we pre-mint the licence so the app can just fetch it. */
-async function phonepeCallback(request, env, cors) {
+/* Optional webhook. Cashfree signs each webhook: x-webhook-signature =
+   base64(HMAC-SHA256(secretKey, x-webhook-timestamp + rawBody)). On a paid
+   link we pre-mint the licence so the app can just fetch it. */
+async function cashfreeWebhook(request, env, cors) {
   need(env);
-  if (env.PHONEPE_WH_USER && env.PHONEPE_WH_PASS) {
-    const want = await sha256Hex(env.PHONEPE_WH_USER + ':' + env.PHONEPE_WH_PASS);
-    const got = (request.headers.get('Authorization') || '').trim();
-    if (got.toLowerCase() !== want.toLowerCase()) return json({ ok: false }, 401, cors);
+  const raw = await request.text();
+  const ts = request.headers.get('x-webhook-timestamp') || '';
+  const sig = request.headers.get('x-webhook-signature') || '';
+  if (env.CF_CLIENT_SECRET && sig) {
+    const want = await hmacSha256B64(env.CF_CLIENT_SECRET, ts + raw);
+    if (want !== sig) return json({ ok: false }, 401, cors);
   }
-  const body = await request.json().catch(() => ({}));
-  const d = body.payload || body;
-  const moid = d.merchantOrderId || (d.metaInfo && d.metaInfo.udf1) || '';
-  const state = String(d.state || '').toUpperCase();
-  if (moid && (state === 'COMPLETED' || state === 'SUCCESS')) {
-    const order = await env.LICENCES.get('order:' + moid, 'json');
-    if (order && !order.issued) await issueForOrder(env, moid, order);
+  let body = {}; try { body = JSON.parse(raw); } catch (e) {}
+  const d = body.data || body;
+  const linkId = (d.link && d.link.link_id) || (d.order && d.order.order_tags && d.order.order_tags.link_id) || d.link_id || '';
+  const status = String((d.link && d.link.link_status) || d.link_status || (d.payment && d.payment.payment_status) || '').toUpperCase();
+  if (linkId && (status === 'PAID' || status === 'SUCCESS')) {
+    const order = await env.LICENCES.get('order:' + linkId, 'json');
+    if (order && !order.issued) await issueForOrder(env, linkId, order);
   }
   return json({ ok: true }, 200, cors);
 }
-async function sha256Hex(s) {
-  const h = await crypto.subtle.digest('SHA-256', te.encode(s));
-  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function hmacSha256B64(secret, msg) {
+  const key = await crypto.subtle.importKey('raw', te.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, te.encode(msg));
+  return btoa(String.fromCharCode(...new Uint8Array(sig)));
 }
 
 /* --------------------------------------------------------------------- http */
