@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v50';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v51';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1291,8 +1291,13 @@ function showUpdateBar() {
   el.innerHTML = '<div><b>New version available</b><small>Refresh to get the latest</small></div><button id="updNow">Refresh</button><button class="x" id="updLater" aria-label="Later">✕</button>';
   el.classList.add('on');
   $('updNow').onclick = async () => {
-    try { if ('serviceWorker' in navigator) { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } } catch (e) {}
-    location.reload();
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) { await reg.update(); if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING'); }
+      }
+    } catch (e) {}
+    setTimeout(() => location.reload(), 1200);   // controllerchange usually reloads first; this is the fallback
   };
   $('updLater').onclick = () => el.classList.remove('on');
 }
@@ -1314,7 +1319,14 @@ function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.do
     if (typeof License !== 'undefined') await License.licenseStart();
     render();
     if (typeof Sync !== 'undefined') { Sync.onStatus(updateSyncDot); if (Sync.enabled()) Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); }); }
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      // when a new version takes control, reload once so the fresh app shows (not on first install)
+      if (navigator.serviceWorker.controller) {
+        let _swReloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => { if (_swReloaded) return; _swReloaded = true; location.reload(); });
+      }
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+    }
     setTimeout(checkForUpdate, 8000);                                   // soon after opening
     setInterval(checkForUpdate, 20 * 60 * 1000);                        // every 20 min while open
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });   // when reopened
