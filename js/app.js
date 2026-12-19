@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v56';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v57';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -51,7 +51,7 @@ function renderNav() {
   const cur = route().page, waiting = DB.D.inbox.filter(x => x.status === 'ready').length;
   $('nav').innerHTML = NAV.filter(n => n[0] !== 'compare').map(n => n[0] === 'grp' ? `<div class="grp">${n[1]}</div>` :
     `<a href="#/${n[0]}" class="${cur === n[0] ? 'on' : ''}"><span class="ic">${n[2]}</span>${n[1]}${n[0] === 'scan' && waiting ? `<span class="cnt">${waiting}</span>` : ''}</a>`).join('');
-  $('shopName').textContent = DB.getSetting('shopName', '') || 'Pharmacy Bill';
+  $('shopName').textContent = DB.getSetting('shopName', '') || 'RxBook';
   updateSyncDot();
   $('dataInfo').textContent = (DB.D.purchases.length ? DB.D.purchases.length.toLocaleString('en-IN') + ' bill lines · ' + DB.bills().length.toLocaleString('en-IN') + ' bills · ' : '') + 'app ' + APP_VERSION;
 }
@@ -61,7 +61,7 @@ function route() {
   return { page: page || 'dashboard', q: new URLSearchParams(qs || '') };
 }
 const go = (p, q) => { location.hash = '#/' + p + (q ? '?' + new URLSearchParams(q) : ''); };
-function setTop(title, actions) { $('pageTitle').textContent = title; $('topActions').innerHTML = actions || ''; document.title = title + ' · Pharmacy Bill'; }
+function setTop(title, actions) { $('pageTitle').textContent = title; $('topActions').innerHTML = actions || ''; document.title = title + ' · RxBook'; }
 const PAGES = {};
 let LIMIT = {};
 function render() {

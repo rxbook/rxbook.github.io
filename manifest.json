@@ -1,6 +1,6 @@
 {
-  "name": "Pharmacy Bill",
-  "short_name": "Pharmacy Bill",
+  "name": "RxBook",
+  "short_name": "RxBook",
   "description": "Purchase bills, stock and expiry with automatic bill reading",
   "start_url": "./",
   "scope": "./",

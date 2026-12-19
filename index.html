@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pharmacy Bill</title>
+<title>RxBook</title>
 <meta name="description" content="Pharmacy purchase bills, stock and expiry, with automatic bill reading.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -14,7 +14,7 @@
 <body>
 <div class="app">
   <aside class="side" id="side">
-    <div class="brand"><span class="logo">℞</span><div><b id="shopName">Pharmacy Bill</b><small>Purchase · Stock · Expiry</small></div></div>
+    <div class="brand"><span class="logo">℞</span><div><b id="shopName">RxBook</b><small>Purchase · Stock · Expiry</small></div></div>
     <nav id="nav"></nav>
     <div class="side-foot"><div id="syncDot" style="margin-bottom:4px"></div><span id="dataInfo"></span></div>
   </aside>
@@ -55,7 +55,7 @@
     if(document.getElementById('recoverScreen'))return;
     var d=document.createElement('div');d.id='recoverScreen';
     d.style.cssText='position:fixed;inset:0;z-index:400;display:grid;place-items:center;padding:24px;background:#0d1417;color:#e6edf0;font:15px system-ui,-apple-system,sans-serif;text-align:center';
-    d.innerHTML='<div style="max-width:400px"><div style="font-size:42px">℞</div><h2 style="margin:8px 0">Pharmacy Bill</h2><p style="color:#93a3ab;line-height:1.5">'+msg+'</p><div style="display:flex;gap:10px;justify-content:center;margin-top:16px"><button id="rcReload" style="background:#2bb3a3;color:#04201d;border:0;border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px">Reload</button><button id="rcFresh" style="background:transparent;color:#e6edf0;border:1px solid #26343a;border-radius:10px;padding:12px 20px;font-size:15px">Reload fresh</button></div><p style="color:#5d6b76;font-size:12px;margin-top:14px">“Reload fresh” clears the app’s cache and loads the newest version. Your bills and stock stay saved on this device.</p></div>';
+    d.innerHTML='<div style="max-width:400px"><div style="font-size:42px">℞</div><h2 style="margin:8px 0">RxBook</h2><p style="color:#93a3ab;line-height:1.5">'+msg+'</p><div style="display:flex;gap:10px;justify-content:center;margin-top:16px"><button id="rcReload" style="background:#2bb3a3;color:#04201d;border:0;border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px">Reload</button><button id="rcFresh" style="background:transparent;color:#e6edf0;border:1px solid #26343a;border-radius:10px;padding:12px 20px;font-size:15px">Reload fresh</button></div><p style="color:#5d6b76;font-size:12px;margin-top:14px">“Reload fresh” clears the app’s cache and loads the newest version. Your bills and stock stay saved on this device.</p></div>';
     document.body.appendChild(d);
     document.getElementById('rcReload').onclick=function(){location.reload();};
     document.getElementById('rcFresh').onclick=function(){

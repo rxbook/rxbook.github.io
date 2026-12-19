@@ -24,21 +24,21 @@ function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
 // ↓↓↓ When your separate account is ready, put its UPI id here and publish.
 // Until you replace REPLACE-ME@upi the button stays OFF, so shops see nothing.
 const UPI_VPA = 'deypralay369-2@okicici';   // your separate-account Google Pay / UPI id
-const UPI_NAME = 'Pharmacy Bill';   // name shown in the shop's UPI app when they pay you
+const UPI_NAME = 'RxBook';   // name shown in the shop's UPI app when they pay you
 const UPI_PRICE = 2400;             // renewal price (₹) for a normal shop (scanning OFF)
 const UPI_PRICE_SCAN = 3600;        // renewal price (₹) for a shop with bill scanning ON
 function upiOn() { return /@/.test(UPI_VPA) && !/REPLACE-?ME/i.test(UPI_VPA); }
 /* charge more if this shop's licence has scanning on */
 function upiAmount() { return (LIC.info && LIC.info.scan) ? UPI_PRICE_SCAN : UPI_PRICE; }
 /* note shown in your UPI app when a shop pays — tells you the shop and the purpose */
-function upiNote() { return 'Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''); }
-function upiUpgradeNote() { return 'Pharmacy Bill UPGRADE to scanning ' + (LIC.info ? LIC.info.shop : ''); }
+function upiNote() { return 'RxBook renewal ' + (LIC.info ? LIC.info.shop : ''); }
+function upiUpgradeNote() { return 'RxBook UPGRADE to scanning ' + (LIC.info ? LIC.info.shop : ''); }
 /* the upi:// payment link (opens a UPI app on a phone; also encoded into the QR).
    amount/note are optional overrides so the same code can build an upgrade payment. */
 function upiLink(amount, note) {
   const enc = encodeURIComponent;
   const am = (amount != null) ? amount : upiAmount();
-  let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc(note || upiNote());
+  let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'RxBook') + '&cu=INR&tn=' + enc(note || upiNote());
   if (am > 0) link += '&am=' + Number(am).toFixed(2);   // UPI wants a 2-decimal amount, e.g. 10.00
   return link;
 }
@@ -120,7 +120,7 @@ function gateHTML(inner) {
   return `<div id="gate" style="position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px;background:radial-gradient(120% 90% at 50% 0%,var(--pri-soft),var(--bg))">
     <div class="card" style="max-width:420px;width:100%;box-shadow:0 20px 60px #0003">
       <div style="text-align:center;margin-bottom:14px"><div style="width:52px;height:52px;border-radius:14px;background:var(--pri);color:var(--pri-ink);display:grid;place-items:center;font-size:26px;margin:0 auto 8px">℞</div>
-      <b style="font-size:17px">${esc(DB.getSetting('shopName', '') || 'Pharmacy Bill')}</b></div>${inner}</div></div>`;
+      <b style="font-size:17px">${esc(DB.getSetting('shopName', '') || 'RxBook')}</b></div>${inner}</div></div>`;
 }
 function showGate(inner) { document.querySelector('.app').style.display = 'none'; $('fab').style.display = 'none'; const o = document.createElement('div'); o.innerHTML = gateHTML(inner); document.body.appendChild(o.firstElementChild); }
 function closeGate() { const g = $('gate'); if (g) g.remove(); document.querySelector('.app').style.display = ''; const f = $('fab'); if (f) f.style.display = ''; }
