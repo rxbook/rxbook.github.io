@@ -21,10 +21,12 @@ function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
    A direct UPI payment CANNOT be auto-confirmed, so after paying the shop still
    needs a renewal code from you — use this only as a cheaper fallback.
    Leave UPI_VPA empty to hide this button. */
-const UPI_VPA = '';          // your Google Pay / UPI id, e.g. 'yourname@okhdfcbank'
-const UPI_NAME = '';         // name shown in the UPI app, e.g. 'PHARMACY BILL'
-const UPI_AMOUNT = '';       // optional fixed amount in rupees, e.g. '2000' (blank = shop types it)
-function upiOn() { return /@/.test(UPI_VPA); }
+// ↓↓↓ When your separate account is ready, put its UPI id here and publish.
+// Until you replace REPLACE-ME@upi the button stays OFF, so shops see nothing.
+const UPI_VPA = 'REPLACE-ME@upi';   // e.g. 'yourname@okhdfcbank'  (use your SEPARATE account, not your private one)
+const UPI_NAME = 'Pharmacy Bill';   // name shown in the shop's UPI app when they pay you
+const UPI_AMOUNT = '';              // optional fixed amount in rupees, e.g. '2000' (blank = shop types it)
+function upiOn() { return /@/.test(UPI_VPA) && !/REPLACE-?ME/i.test(UPI_VPA); }
 function payDirectUpi() {
   if (!upiOn()) return;
   const enc = encodeURIComponent;
