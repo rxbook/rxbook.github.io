@@ -25,14 +25,17 @@ function renewApiOn() { return /^https:\/\//.test(RENEW_API); }
 // Until you replace REPLACE-ME@upi the button stays OFF, so shops see nothing.
 const UPI_VPA = 'REPLACE-ME@upi';   // e.g. 'yourname@okhdfcbank'  (use your SEPARATE account, not your private one)
 const UPI_NAME = 'Pharmacy Bill';   // name shown in the shop's UPI app when they pay you
-const UPI_AMOUNT = '';              // optional fixed amount in rupees, e.g. '2000' (blank = shop types it)
+const UPI_PRICE = 2400;             // renewal price (₹) for a normal shop (scanning OFF)
+const UPI_PRICE_SCAN = 3600;        // renewal price (₹) for a shop with bill scanning ON
 function upiOn() { return /@/.test(UPI_VPA) && !/REPLACE-?ME/i.test(UPI_VPA); }
+/* charge more if this shop's licence has scanning on */
+function upiAmount() { return (LIC.info && LIC.info.scan) ? UPI_PRICE_SCAN : UPI_PRICE; }
 function payDirectUpi() {
   if (!upiOn()) return;
   const enc = encodeURIComponent;
   let link = 'upi://pay?pa=' + enc(UPI_VPA) + '&pn=' + enc(UPI_NAME || 'Pharmacy Bill') + '&cu=INR&tn=' + enc('Pharmacy Bill renewal ' + (LIC.info ? LIC.info.shop : ''));
-  const am = String(UPI_AMOUNT || '').replace(/[^\d.]/g, '');
-  if (am) link += '&am=' + am;
+  const am = upiAmount();
+  if (am > 0) link += '&am=' + am;
   location.href = link;      // opens Google Pay / any UPI app on the phone
 }
 
@@ -177,8 +180,8 @@ function renewDialog() {
        <p class="muted small" style="text-align:center;margin:0 0 10px">Pay with <b>Google Pay</b>, PhonePe, Paytm (any UPI) or card — the app activates itself once the payment is confirmed.</p>`
     : '';
   const upi = upiOn()
-    ? `<button class="btn" id="rnUpi" style="width:100%;margin-bottom:4px">Pay to Google Pay / UPI directly</button>
-       <p class="muted small" style="text-align:center;margin:0 0 10px">Opens your UPI app on a phone. This way is cheaper but can't confirm by itself — after paying, ask your provider for a renewal code.</p>`
+    ? `<button class="btn" id="rnUpi" style="width:100%;margin-bottom:4px">Pay ₹${upiAmount()} to Google Pay / UPI</button>
+       <p class="muted small" style="text-align:center;margin:0 0 10px">${(LIC.info && LIC.info.scan) ? 'Scanning plan' : 'Standard plan'} — opens your UPI app on a phone. After paying, ask your provider for the renewal code.</p>`
     : '';
   const divider = (pay || upi) ? `<div class="row-flex" style="align-items:center;gap:8px;margin:4px 0 10px"><hr style="flex:1;border:none;border-top:1px solid var(--line)"><span class="muted small">or</span><hr style="flex:1;border:none;border-top:1px solid var(--line)"></div>` : '';
   modal(`<h3>Renew licence <button class="btn sm x" onclick="closeModal()">✕</button></h3>

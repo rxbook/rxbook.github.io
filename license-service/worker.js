@@ -121,7 +121,11 @@ function normName(s) { return String(s || '').trim().toUpperCase().replace(/\s+/
 async function getShop(env, key) { const v = await env.LICENCES.get('shop:' + key, 'json'); return v || null; }
 async function putShop(env, key, rec) { await env.LICENCES.put('shop:' + key, JSON.stringify(rec)); }
 
-function renewAmount(env, shop) { return Number(shop && shop.amount) || Number(env.RENEW_AMOUNT) || 0; }
+function renewAmount(env, shop) {
+  if (shop && Number(shop.amount)) return Number(shop.amount);     // per-shop price wins
+  const scan = !!(shop && shop.scan);
+  return Number(scan ? env.RENEW_AMOUNT_SCAN : env.RENEW_AMOUNT) || Number(env.RENEW_AMOUNT) || 0;
+}
 function renewMonths(env, shop) { return Number(shop && shop.months) || Number(env.RENEW_MONTHS) || 12; }
 
 /* --------------------------------------------------------------- admin/shop */

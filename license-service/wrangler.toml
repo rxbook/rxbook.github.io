@@ -16,7 +16,10 @@ ALLOWED_ORIGIN = "https://shantanubhoumik66-afk.github.io"
 
 # Default renewal price (in rupees) and period (in months), used for any shop
 # you did not register individually with /admin/shop.
-RENEW_AMOUNT = "2000"
+#   RENEW_AMOUNT       = price for a normal shop (scanning OFF)
+#   RENEW_AMOUNT_SCAN  = price for a shop with bill scanning ON
+RENEW_AMOUNT = "2400"
+RENEW_AMOUNT_SCAN = "3600"
 RENEW_MONTHS = "12"
 
 # Give renewed shops bill-scanning by default? "1" = yes, "0" = no.
