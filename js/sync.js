@@ -16,7 +16,7 @@ const emit = () => listeners.forEach(f => { try { f(SyncState); } catch (e) {} }
 function setState(state, msg) { SyncState.state = state; if (msg != null) SyncState.msg = msg; emit(); }
 
 function config() {
-  const url = (DB.getSetting('syncUrl', '') || '').trim().replace(/\/+$/, '');
+  const url = normUrl(DB.getSetting('syncUrl', ''));
   const key = (DB.getSetting('syncKey', '') || '').trim();
   const shop = (DB.getSetting('syncShop', '') || '').trim();
   return url && key && shop ? { url, key, shop } : null;
@@ -24,11 +24,25 @@ function config() {
 const enabled = () => !!config();
 const headers = () => ({ apikey: cfg.key, Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json' });
 const rest = path => cfg.url + '/rest/v1/' + path;
+/* Make sure the sync URL uses https:// (an http:// or scheme-less URL is blocked by the
+   browser on our https site and shows up as "Failed to fetch"). */
+function normUrl(u) {
+  u = (u || '').trim().replace(/\/+$/, '');
+  if (!u) return '';
+  if (/^http:\/\//i.test(u)) u = 'https://' + u.slice(7);
+  else if (!/^https:\/\//i.test(u)) u = 'https://' + u;
+  return u;
+}
 /* fetch that gives up after `ms` instead of hanging forever (slow mobile networks) */
 async function fetchT(url, opts, ms) {
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 25000);
   try { return await fetch(url, { ...opts, signal: ac.signal }); }
-  catch (e) { throw (e && e.name === 'AbortError') ? new Error('The connection timed out. Check the internet (turn off Data Saver / Lite mode) and try again.') : e; }
+  catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('The connection timed out. Check the internet (turn off Data Saver / Lite mode) and try again.');
+    // A network/CORS failure comes back as a TypeError ("Failed to fetch") — give a plain-language cause.
+    if (e instanceof TypeError) throw new Error('Could not reach the sync server. Check: (1) the Project URL is correct and starts with https, and (2) your Supabase project is not paused — free projects pause after about a week; open supabase.com and press Restore, then try again.');
+    throw e;
+  }
   finally { clearTimeout(t); }
 }
 
@@ -166,7 +180,7 @@ document.addEventListener('visibilitychange', () => { if (cfg && !document.hidde
 
 /* check the project before saving the settings */
 async function test(url, key, shop) {
-  url = url.trim().replace(/\/+$/, ''); key = key.trim();
+  url = normUrl(url); key = key.trim();
   const res = await fetchT(url + '/rest/v1/' + TABLE + '?select=shop&limit=1', { headers: { apikey: key, Authorization: 'Bearer ' + key } }, 15000);
   if (res.status === 404) throw new Error('Table “records” not found. Run the setup SQL in Supabase first.');
   if (res.status === 401 || res.status === 403) throw new Error('Key not accepted. Check the anon key, and that the table allows anon access.');
@@ -174,4 +188,4 @@ async function test(url, key, shop) {
   return true;
 }
 
-window.Sync = { start, stop, test, enabled, config, state: SyncState, onStatus, poll, flush, repair };
+window.Sync = { start, stop, test, enabled, config, state: SyncState, onStatus, poll, flush, repair, normUrl };

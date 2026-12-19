@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v55';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v56';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1139,8 +1139,9 @@ PAGES.settings = q => {
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
   $('syMake').onclick = () => { $('syShop').value = 'shop_' + Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b => b.toString(36)).join('').slice(0, 24); };
   $('syConnect').onclick = async () => {
-    const url = $('syUrl').value.trim(), key = $('syKey').value.trim(), shop = $('syShop').value.trim();
+    let url = $('syUrl').value.trim(); const key = $('syKey').value.trim(), shop = $('syShop').value.trim();
     if (!url || !key || !shop) return $('syMsg').innerHTML = '<span class="neg">Fill all three boxes (or press Make a Shop ID).</span>';
+    url = (Sync.normUrl ? Sync.normUrl(url) : url); if ($('syUrl')) $('syUrl').value = url;   // force https:// so it can't fail as "Failed to fetch"
     $('syMsg').innerHTML = '<span class="spin"></span> Checking…';
     try {
       await Sync.test(url, key, shop);
