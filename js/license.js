@@ -201,7 +201,6 @@ function renewDialog(opts) {
          <div class="muted small" style="margin:2px 0 8px">${(LIC.info && LIC.info.scan) ? 'Scanning plan' : 'Standard plan'}</div>
          <img id="rnQr" alt="UPI QR code" style="width:180px;height:180px;image-rendering:pixelated;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box">
          <div class="small" style="margin:8px 0 2px">📱 On a phone: tap the button below.<br>💻 On a computer: scan this QR with Google Pay / any UPI app.</div>
-         <div class="small" style="margin:6px 0">UPI ID: <b id="rnVpa">${esc(UPI_VPA)}</b> <button class="btn sm" id="rnCopyVpa" type="button">Copy</button></div>
          <button class="btn pri sm" id="rnUpi" type="button">Open UPI app on this phone</button>
          <p class="muted small" style="margin:8px 0 0">After paying, tell your provider — they'll send your renewal code.</p>
        </div>`
@@ -212,7 +211,6 @@ function renewDialog(opts) {
            <div class="muted small" style="margin:0 0 8px">Pay ₹${UPI_PRICE_SCAN} for a 1-year plan <b>with bill scanning</b>. Scanning turns on after your provider sends you the new code.</div>
            <img id="upQr" alt="UPI QR code" style="width:180px;height:180px;image-rendering:pixelated;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box">
            <div class="small" style="margin:8px 0 2px">📱 On a phone: tap the button below.<br>💻 On a computer: scan this QR with Google Pay / any UPI app.</div>
-           <div class="small" style="margin:6px 0">UPI ID: <b>${esc(UPI_VPA)}</b> <button class="btn sm" id="upCopyVpa" type="button">Copy</button></div>
            <button class="btn pri sm" id="upUpi" type="button">Open UPI app on this phone</button>
            <p class="muted small" style="margin:8px 0 0">After paying, tell your provider you upgraded — they'll send a scanning code to paste below.</p>
          </div>`;
@@ -232,12 +230,10 @@ function renewDialog(opts) {
   if (upiOn()) {
     const up = $('rnUpi'); if (up) up.onclick = () => payDirectUpi();
     const qimg = $('rnQr'); if (qimg) { const u = upiQrDataUrl(); if (u) qimg.src = u; else qimg.style.display = 'none'; }
-    const cvp = $('rnCopyVpa'); if (cvp) cvp.onclick = () => { try { navigator.clipboard.writeText(UPI_VPA); toast('UPI ID copied'); } catch (e) { toast(UPI_VPA); } };
   }
   if (showUpgrade) {
     const upBtn = $('upUpi'); if (upBtn) upBtn.onclick = () => payDirectUpi(UPI_PRICE_SCAN, upiUpgradeNote());
     const upImg = $('upQr'); if (upImg) { const u = upiQrDataUrl(UPI_PRICE_SCAN, upiUpgradeNote()); if (u) upImg.src = u; else upImg.style.display = 'none'; }
-    const upc = $('upCopyVpa'); if (upc) upc.onclick = () => { try { navigator.clipboard.writeText(UPI_VPA); toast('UPI ID copied'); } catch (e) { toast(UPI_VPA); } };
   }
   $('rnGo').onclick = async () => {
     $('rnMsg').innerHTML = '<span class="spin"></span> Checking…';
