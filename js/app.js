@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v65';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v66';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1081,6 +1081,17 @@ function h1Report(R, pdf) {
 }
 
 /* ================= SETTINGS ================= */
+function manageBarcodes() {
+  const entries = Object.entries(window.Barcode ? Barcode.map() : {});
+  modal(`<h3>Linked barcodes <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    ${entries.length ? `<p class="small muted" style="margin-top:0">Tap Remove to unlink a wrong match — the next scan will ask you to link it again.</p>
+    <div class="tw" style="max-height:55vh"><table class="t"><thead><tr><th>Barcode</th><th>Medicine</th><th></th></tr></thead><tbody id="bcList">${entries.map(([code, name]) => `<tr><td class="small">${esc(code)}</td><td>${esc(name)}</td><td class="n"><button class="btn sm bad" data-del="${esc(code)}">Remove</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="row-flex" style="justify-content:flex-end;margin-top:12px"><button class="btn bad" id="bcClrAll">Remove all</button></div>`
+    : '<p class="muted">No barcodes linked yet. On the Sales Invoice screen, tap 📷 Scan barcode to link a product.</p>'}`, true);
+  const list = $('bcList');
+  if (list) list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { const map = Barcode.map(); delete map[b.dataset.del]; await DB.setSetting('barcodes', map); toast('Removed'); closeModal(); manageBarcodes(); });
+  if ($('bcClrAll')) $('bcClrAll').onclick = async () => { if (await ask('Remove all', 'Remove all linked barcodes? You can link them again by scanning.', 'Remove all', true)) { await DB.setSetting('barcodes', {}); toast('All barcode links removed'); closeModal(); if (route().page === 'settings') PAGES.settings(route().q); } };
+}
 PAGES.settings = q => {
   setTop('Settings & data');
   const g = k => esc(DB.getSetting(k, '') || '');
@@ -1159,8 +1170,14 @@ PAGES.settings = q => {
       <label class="row-flex small"><input type="checkbox" id="sKeepImg"> Keep the scanned bill photo on this device (so you can open the original bill later)</label>
       <div class="row-flex" style="margin-top:10px"><span id="sStorage" class="small muted">Checking storage…</span><span class="grow"></span><button class="btn" id="sClearImg">Clear bill photos</button></div>
       <p class="small muted" style="margin-top:6px">Turning this off keeps only the bill <b>data</b> (medicines, prices, batches) and uses almost no space. Clearing photos never deletes any bill data.</p>
-    </div></div>`;
+    </div></div>
+  <div class="card"><h2>📷 Barcode billing</h2>
+    <p class="small muted" style="margin-top:0">On the <b>Sales Invoice</b> screen, tap <b>📷 Scan barcode</b> to add a medicine by scanning the barcode on its strip or box. The first time you scan a product you link it to a medicine once; after that, scanning adds it automatically. Works best in Chrome on an Android phone.</p>
+    <div class="row-flex" style="gap:8px;flex-wrap:wrap"><span class="small" id="bcCount"></span><span class="grow"></span><button class="btn" id="bcManage">Manage linked barcodes</button></div>
+  </div>`;
   $('sTheme').value = DB.getSetting('theme', '') || '';
+  { const m = (window.Barcode ? Barcode.map() : {}), n = Object.keys(m).length; const el = $('bcCount'); if (el) el.innerHTML = n ? '<b>' + n + '</b> barcode' + (n > 1 ? 's' : '') + ' linked to medicines on this device.' : 'No barcodes linked yet.'; }
+  if ($('bcManage')) $('bcManage').onclick = () => manageBarcodes();
   $('sRenew').onclick = () => License.renewDialog();
   if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
   if ($('sProvider')) {

@@ -201,6 +201,7 @@ code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;pad
 .scstage{position:relative;flex:1;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .scstage video,.scstage canvas{max-width:100%;max-height:100%;object-fit:contain;background:#000}
 .scframe{position:absolute;inset:7% 5%;border:2px dashed rgba(255,255,255,.85);border-radius:10px;pointer-events:none;box-shadow:0 0 0 2000px rgba(0,0,0,.28)}
+.scframe.bcframe{inset:34% 8%;border-color:#2bb3a3;border-style:solid}
 .schint{color:#fff;font-size:13px;padding:10px 16px;text-align:center;opacity:.9}
 .scbar{display:flex;align-items:center;justify-content:center;gap:24px;padding:14px 16px calc(18px + env(safe-area-inset-bottom,0));width:100%;background:#000}
 .scbtn{background:#1b2a30;color:#fff;border:1px solid #33454c;border-radius:12px;padding:12px 18px;font-size:15px;font-weight:600;cursor:pointer}

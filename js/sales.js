@@ -113,7 +113,7 @@ function drawSale() {
     <div class="note warn" id="siH1note" style="display:none">⚠ This sale includes a <b>Schedule H1 drug</b>. Enter the prescribing <b>Doctor Name</b> (and Dr. Register No.) before saving, and keep the prescription for the H1 register.</div>
     <div class="card" style="padding:10px">
       <div class="tw lines-w"><table class="t lines"><thead><tr><th>Sr</th>${SCOLS.map(c => `<th class="${c[3] ? 'n' : ''}" style="min-width:${c[4]}px">${c[1]}</th>`).join('')}<th class="n" style="min-width:90px">Net Amount</th><th></th></tr></thead><tbody id="siBody"></tbody></table></div>
-      <div class="row-flex" style="margin-top:10px"><button class="btn sm" id="siAdd">+ Add product</button><span class="muted small">Type 2+ letters of a medicine and pick the batch. Pack, then Strip Qty and/or Loose pieces.</span></div>
+      <div class="row-flex" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="siAdd">+ Add product</button><button class="btn sm" id="siScan">📷 Scan barcode</button><span class="muted small">Type 2+ letters of a medicine and pick the batch — or tap Scan barcode. Pack, then Strip Qty and/or Loose pieces.</span></div>
       <div id="siTot" style="display:flex;justify-content:flex-end;margin-top:12px"></div>
     </div>`;
   drawSaleLines();
@@ -127,6 +127,7 @@ function drawSale() {
   };
   $('siT').onchange = e => { SI.date = e.target.value; saveSaleDraft(); };
   $('siAdd').onclick = () => { SI.lines.push(blankSale()); drawSaleLines(); const r = $('siBody').querySelectorAll('tr.ln'); r[r.length - 1].querySelector('input').focus(); };
+  $('siScan').onclick = scanToBill;
   $('siSave').onclick = () => saveSale(false);
   $('siSavePrint').onclick = () => saveSale(true);
   $('siClear').onclick = async () => { if (await ask('Clear invoice', 'Clear this invoice? Nothing is saved.', 'Clear', true)) { SI = newSale(); DB.setSetting('saleDraft', null); go('sale'); drawSale(); } };
@@ -214,6 +215,48 @@ function pickBatch(i, txt) {
     else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); choose(shown[sel]); }
   };
+}
+/* Ask which medicine a newly-seen barcode belongs to; returns the chosen name or null */
+function linkBarcode(code) {
+  return new Promise(resolve => {
+    const names = (DB.itemNames ? DB.itemNames() : [...new Set(DB.stock().rows.map(r => r.name))]).filter(Boolean).sort();
+    modal(`<h3>New barcode <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+      <p class="muted small">This barcode <b>${esc(code)}</b> is not linked yet. Type the medicine name to link it — after this, scanning the same barcode adds the medicine automatically.</p>
+      <label class="l">Medicine name</label>
+      <input class="f" id="bcName" list="bcNameList" autocomplete="off" placeholder="Start typing the medicine name…" style="margin-top:4px">
+      <datalist id="bcNameList">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="row-flex" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="bcCancel2">Cancel</button><button class="btn pri" id="bcSave">Link &amp; add</button></div>`, true);
+    const inp = $('bcName'); if (inp) inp.focus();
+    let settled = false;
+    const finish = v => { if (settled) return; settled = true; closeModal(); resolve(v); };
+    $('bcCancel2').onclick = () => finish(null);
+    $('bcSave').onclick = () => { const n = (inp.value || '').trim(); if (!n) { toast('Type the medicine name first'); inp.focus(); return; } finish(n.toUpperCase()); };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('bcSave').click(); } };
+  });
+}
+/* Scan a barcode with the camera and add the matching medicine to the invoice */
+async function scanToBill() {
+  if (!window.Barcode || !Barcode.supported()) {
+    toast('Barcode scanning needs the camera. It works best in Chrome on an Android phone. You can still type the medicine name to add it.', 6000);
+    return;
+  }
+  const r = await Barcode.scan();
+  if (!r) return; // cancelled
+  if (r.error) {
+    toast(r.error === 'camera'
+      ? 'Could not open the camera. Allow camera permission for this site, then try again.'
+      : 'This browser cannot scan barcodes. Use Chrome on Android, or type the medicine name to add it.', 6000);
+    return;
+  }
+  let name = Barcode.lookup(r.code);
+  if (!name) {
+    name = await linkBarcode(r.code);
+    if (!name) return;
+    try { await Barcode.link(r.code, name); toast('Barcode linked to ' + name); } catch (e) {}
+  }
+  let i = SI.lines.findIndex(l => !String(l.item).trim());
+  if (i < 0) { SI.lines.push(blankSale()); i = SI.lines.length - 1; drawSaleLines(); }
+  pickBatch(i, name);
 }
 function checkQty(i, k) {
   const l = SI.lines[i];
