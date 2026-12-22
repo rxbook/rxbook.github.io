@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v66';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v67';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -41,7 +41,7 @@ function download(name, blob) { const a = document.createElement('a'); a.href = 
 /* ---------------- navigation ---------------- */
 const NAV = [
   ['grp', 'Overview'], ['dashboard', 'Dashboard', '◧'],
-  ['grp', 'Bills'], ['scan', 'Scan bills', '📷'], ['bill', 'Bill Entry', '✎'], ['ledger', 'Distributor ledger', '▤'], ['purchases', 'Purchase Details', '📑'], ['parties', 'Party Details', '🏢'],
+  ['grp', 'Bills'], ['scan', 'Scan bills', '📷'], ['bill', 'Purchase Entry', '✎'], ['ledger', 'Distributor ledger', '▤'], ['purchases', 'Purchase Details', '📑'], ['parties', 'Party Details', '🏢'],
   ['grp', 'Sales'], ['sale', 'Sales Invoice', '🧮'], ['sales', 'Sales', '🧾'], ['saleitems', 'Sale Items', '☰'], ['h1report', 'H1 Register', '💊'],
   ['grp', 'GST filing'], ['gst', 'GSTR-1', '%'], ['gstr3b', 'GSTR-3B', '∑'], ['itc', 'ITC / 2B match', '🔗'],
   ['grp', 'Stock'], ['stock', 'Stocks', '📦'], ['medicine', 'Medicine Search', '🔍'], ['expiry', 'Expiry Search', '⏳'],
@@ -104,7 +104,7 @@ PAGES.dashboard = () => {
     $('page').innerHTML = `<div class="card" style="max-width:720px"><h2>Welcome 👋</h2>
       <p>Start by importing your existing Excel workbook (<b>PHARMACY_BILL.xlsm</b>). All distributors, bills, stock and adjustments are copied into this app. The file stays on this device.</p>
       <div class="row-flex"><button class="btn pri" id="dImp">⬆ Import Excel workbook</button><button class="btn" onclick="go('settings')">Settings</button></div>
-      <p class="muted small" style="margin-top:14px">${scanOK() ? 'Then upload or scan your bills — they are read and filled in automatically.' : 'Then record your purchase bills in <b>Bill Entry</b>.'}</p></div>`;
+      <p class="muted small" style="margin-top:14px">${scanOK() ? 'Then upload or scan your bills — they are read and filled in automatically.' : 'Then record your purchase bills in <b>Purchase Entry</b>.'}</p></div>`;
     $('dImp').onclick = importExcelFlow; return;
   }
   const st = DB.stock().rows, now = new Date(), ym = now.getFullYear() * 100 + now.getMonth() + 1;
@@ -200,7 +200,7 @@ PAGES.scan = () => {
       <div style="font-size:42px">📷</div>
       <h2 style="margin:6px 0">Bill scanning is a premium feature</h2>
       <p class="muted">Reading bills automatically — upload a PDF, pull from a Google Drive folder, or snap a photo and it types the whole bill for you — is part of the <b>scanning plan</b>.</p>
-      <p class="muted small">Your shop is on the standard plan. You can still record bills yourself in <a href="#/bill">Bill Entry</a>.</p>
+      <p class="muted small">Your shop is on the standard plan. You can still record bills yourself in <a href="#/bill">Purchase Entry</a>.</p>
       <div style="margin-top:14px"><button class="btn pri" onclick="License.renewDialog({upgrade:1})">✨ Upgrade to scanning</button></div>
     </div>`;
     return;
@@ -384,7 +384,7 @@ PAGES.bill = async q => {
 };
 
 function drawBill() {
-  setTop(BE.editKey ? 'Edit bill' : 'Bill Entry', `${BE.pages && BE.pages.filter(Boolean).length ? `<button class="btn" id="beImgT">🧾 <span class="lbl">${BE.hideImg ? 'Show' : 'Hide'} bill</span></button>` : ''}<button class="btn" id="beClear">Clear</button><button class="btn pri" id="beSave">💾 Save bill</button>`);
+  setTop(BE.editKey ? 'Edit bill' : 'Purchase Entry', `${BE.pages && BE.pages.filter(Boolean).length ? `<button class="btn" id="beImgT">🧾 <span class="lbl">${BE.hideImg ? 'Show' : 'Hide'} bill</span></button>` : ''}<button class="btn" id="beClear">Clear</button><button class="btn pri" id="beSave">💾 Save bill</button>`);
   const hasImg = BE.pages && BE.pages.filter(Boolean).length && !BE.hideImg;
   const names = DB.D.parties.map(p => p.name).sort();
   let notes = '';
@@ -1096,14 +1096,18 @@ PAGES.settings = q => {
   setTop('Settings & data');
   const g = k => esc(DB.getSetting(k, '') || '');
   const L = LIC.info, dl = LIC.daysLeft();
-  const licStatus = LIC.readOnly ? `<span class="pill bad">Expired ${esc(DB.showDate(L.exp))}</span>` : L ? `<span class="pill ${dl <= 15 ? 'warn' : 'ok'}">${dl} day${dl === 1 ? '' : 's'} left · ends ${esc(DB.showDate(L.exp))}</span>` : '';
+  const onTrial = window.License && License.onTrial && License.onTrial();
+  const trialLeft = onTrial ? License.trialDaysLeft() : 0;
+  const licStatus = onTrial ? `<span class="pill ${trialLeft <= 3 ? 'warn' : 'ok'}">Free trial · ${trialLeft} day${trialLeft === 1 ? '' : 's'} left</span>`
+    : LIC.readOnly ? `<span class="pill bad">Expired ${esc(DB.showDate(L.exp))}</span>`
+    : L ? `<span class="pill ${dl <= 15 ? 'warn' : 'ok'}">${dl} day${dl === 1 ? '' : 's'} left · ends ${esc(DB.showDate(L.exp))}</span>` : '';
   // The in-app AI setup is removed entirely. Bill reading is done only by the owner's
   // private reader service (the Cloudflare Worker), configured outside the app.
   const aiCards = '';
   $('page').innerHTML = `
   <div class="card"><h2>🔐 Licence &amp; security</h2>
-    <div class="row-flex" style="margin-bottom:10px"><div class="grow"><b>${esc(L ? L.shop : '')}</b> ${licStatus}<div class="muted small">${L && L.plan ? 'Plan: ' + esc(L.plan) + ' · ' : ''}${L && L.activatedAt ? 'Activated ' + esc(L.activatedAt.slice(0, 10)) : ''}</div></div>
-      <button class="btn pri" id="sRenew">Enter renewal code</button></div>
+    <div class="row-flex" style="margin-bottom:10px"><div class="grow"><b>${esc(L ? L.shop : (onTrial ? 'Free trial' : ''))}</b> ${licStatus}<div class="muted small">${onTrial ? 'All features unlocked during the trial. Pay a plan to keep using the app after it ends.' : (L && L.plan ? 'Plan: ' + esc(L.plan) + ' · ' : '') + (L && L.activatedAt ? 'Activated ' + esc(L.activatedAt.slice(0, 10)) : '')}</div></div>
+      <button class="btn pri" id="sRenew">${onTrial ? 'See plans &amp; renew' : 'Enter renewal code'}</button></div>
     <div style="border-top:1px solid var(--line);padding-top:10px">
       <label class="l">App password (locks the app on this device each time it opens)</label>
       <div class="row-flex">${License.hasPassword() ? '<span class="pill ok">Password is on</span><button class="btn" id="sPwChange">Change</button><button class="btn bad" id="sPwOff">Remove</button>' : '<button class="btn pri" id="sPwSet">Set a password</button>'}</div>
@@ -1178,7 +1182,7 @@ PAGES.settings = q => {
   $('sTheme').value = DB.getSetting('theme', '') || '';
   { const m = (window.Barcode ? Barcode.map() : {}), n = Object.keys(m).length; const el = $('bcCount'); if (el) el.innerHTML = n ? '<b>' + n + '</b> barcode' + (n > 1 ? 's' : '') + ' linked to medicines on this device.' : 'No barcodes linked yet.'; }
   if ($('bcManage')) $('bcManage').onclick = () => manageBarcodes();
-  $('sRenew').onclick = () => License.renewDialog();
+  $('sRenew').onclick = () => (onTrial && License.plansDialog) ? License.plansDialog() : License.renewDialog();
   if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
   if ($('sProvider')) {
     const provNow = () => { const p = AI.PROVIDERS.find(p => p.id === AI.activeProvider()); if ($('sProvNow')) $('sProvNow').innerHTML = 'Bills are read with <b>' + esc(p ? p.name : 'the AI') + '</b>' + (AI.activeProvider() === 'claude' ? '' : (DB.getSetting('claudeKey', '') ? '' : ' — add a Claude key below for the most accurate reading.')); };

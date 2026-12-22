@@ -462,7 +462,7 @@ PAGES.gst = q => {
       { h: 'Taxable Value', n: 1, f: r => r.tx.toFixed(2) }, { h: 'Integrated Tax Amount', n: 1, f: () => '0.00' }, { h: 'Central Tax Amount', n: 1, f: r => r.c.toFixed(2) }, { h: 'State/UT Tax Amount', n: 1, f: r => r.s.toFixed(2) }, { h: 'Cess Amount', n: 1, f: () => '0.00' }];
     const t = k => R(rows.reduce((a, r) => a + r[k], 0)).toFixed(2);
     foot = [new Set(rows.map(r => r.hsn)).size + ' HSN', '', '', '', t('val'), '', t('tx'), '0.00', t('c'), t('s'), '0.00'];
-    if (noHsn) msg = noHsn + ' sold line(s) have no HSN code, shown as “(no HSN)”. Add HSN in Bill Entry for the next bills.';
+    if (noHsn) msg = noHsn + ' sold line(s) have no HSN code, shown as “(no HSN)”. Add HSN in Purchase Entry for the next bills.';
     sheet = [cols.map(c => c.h), ...rows.map(r => [r.hsn, r.hsn, 'OTH-OTHERS', DB.r2(r.qty), r.val, r.rate, r.tx, 0, r.c, r.s, 0])];
   } else {
     const ser = new Map(), seen = new Set();
@@ -655,7 +655,7 @@ PAGES.itc = q => {
     <p class="small muted" style="margin-top:0">Supplier hasn't filed these yet (or GSTIN/invoice differs). Don't claim ITC until they appear in 2B; follow up with the supplier.</p>
     ${missB.length ? table('itB', [{ h: 'Supplier', f: b => esc(b.distributor) }, { h: 'GSTIN', f: b => esc(b.gstin || '—') }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'Tax', n: 1, f: b => m2(tax(b)) }], missB, {}) : '<div class="empty">Nothing — every purchase is in 2B.</div>'}</div>`;
   const tMissBooks = `<div class="card"><h2>📥 In 2B, not in your books <span class="sub">${missInBooks.length}</span></h2>
-    <p class="small muted" style="margin-top:0">Suppliers filed these but you haven't entered the bill. Enter them in Bill Entry so stock and ITC are complete.</p>
+    <p class="small muted" style="margin-top:0">Suppliers filed these but you haven't entered the bill. Enter them in Purchase Entry so stock and ITC are complete.</p>
     ${missInBooks.length ? table('itK', [{ h: 'Supplier', f: r => esc(r.trdnm || r.gstin) }, { h: 'GSTIN', f: r => esc(r.gstin) }, { h: 'Invoice', f: r => esc(r.inum) }, { h: 'Date', f: r => esc(r.dt) }, { h: 'Tax', n: 1, f: r => m2(tax(r)) }], missInBooks, {}) : '<div class="empty">Nothing — 2B has nothing extra.</div>'}</div>`;
   $('page').innerHTML = gstNav('itc') + gstPeriodCard(from, to, 'itc') + cardImport + summary + tMatched + tMissB + tMissBooks;
   wireGstPeriod('itc', from, to);

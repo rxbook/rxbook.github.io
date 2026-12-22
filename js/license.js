@@ -77,11 +77,83 @@ const LIC = {
   tampered() { const seen = DB.getSetting('lic_seen', ''); return seen && this.today() < seen; },
 };
 
+/* ---------- free trial (7 days, everything unlocked, no code needed) ---------- */
+const TRIAL_DAYS = 7;
+/* Day number of the trial: 1 on the first day the app was opened on this device. */
+function trialDayNum() {
+  const s = DB.getSetting('trialStart', ''); if (!s) return 0;
+  return Math.floor((new Date(LIC.today() + 'T00:00:00') - new Date(s + 'T00:00:00')) / 86400000) + 1;
+}
+function onTrial() { return !LIC.info && !!DB.getSetting('trialStart', ''); }
+function trialExpired() { const s = DB.getSetting('trialStart', ''); if (!s) return false; return !!(trialDayNum() > TRIAL_DAYS || LIC.tampered()); }
+function trialActive() { return !!(onTrial() && !trialExpired()); }
+function trialDaysLeft() { return Math.max(0, TRIAL_DAYS - (trialDayNum() - 1)); }
+/* app fully locked right now? (trial is over and no paid licence entered) */
+function appLocked() { return !!(!LIC.info && trialExpired()); }
+
 /* Does this shop's licence include bill scanning? (The Worker also verifies this server-side.) */
-function canScan() { return !!(LIC.info && LIC.info.scan) && !LIC.readOnly && !LIC.tampered(); }
+function canScan() { if (trialActive()) return true; return !!(LIC.info && LIC.info.scan) && !LIC.readOnly && !LIC.tampered(); }
 /* Is bill scanning part of this shop's PLAN? (used to show/hide the scanning features in the UI;
-   true even if the licence is currently expired/read-only — a scan shop still "owns" the feature) */
-function scanPlan() { return !!(LIC.info && LIC.info.scan); }
+   true during the free trial and for a scan-plan shop even if currently expired) */
+function scanPlan() { if (trialActive()) return true; return !!(LIC.info && LIC.info.scan); }
+
+/* Two plan cards (₹2400 standard, ₹3600 with scanning) with pay-by-UPI QR codes.
+   Shared by the trial "plans" popup and the locked "Please Renewal" screen. */
+function planCardsHTML() {
+  const q1 = upiQrDataUrl(UPI_PRICE, 'RxBook 1 year standard');
+  const q2 = upiQrDataUrl(UPI_PRICE_SCAN, 'RxBook 1 year with scanning');
+  const card = (amt, title, sub, qr, id) => `
+    <div style="flex:1;min-width:150px;text-align:center;border:1px solid var(--line);border-radius:12px;padding:12px">
+      <b style="font-size:16px">₹${amt}</b><div class="small" style="font-weight:600;margin:1px 0 3px">${title}</div>
+      <div class="muted small" style="min-height:30px">${sub}</div>
+      ${qr ? `<img src="${qr}" alt="Pay ₹${amt}" style="width:150px;height:150px;image-rendering:pixelated;background:#fff;border-radius:8px;padding:5px;box-sizing:border-box">` : ''}
+      <button class="btn pri sm" id="${id}" type="button" style="width:100%;margin-top:6px">Pay ₹${amt} (UPI)</button>
+    </div>`;
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap">
+    ${card(UPI_PRICE, 'Standard', 'Billing, stock, GST, expiry &amp; sales reports', q1, 'pcStd')}
+    ${card(UPI_PRICE_SCAN, 'With bill scanning', 'Everything + automatic bill reading (scan / upload bills)', q2, 'pcScan')}
+  </div>`;
+}
+function wirePlanButtons() {
+  const a = $('pcStd'); if (a) a.onclick = () => payDirectUpi(UPI_PRICE, 'RxBook 1 year standard');
+  const b = $('pcScan'); if (b) b.onclick = () => payDirectUpi(UPI_PRICE_SCAN, 'RxBook 1 year with scanning');
+}
+/* Dismissible "plans" popup, shown from the trial banner / Settings. */
+function plansDialog() {
+  modal(`<h3>RxBook plans <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <p class="small muted">Choose a 1-year plan and pay by any UPI app (Google Pay, PhonePe, Paytm). After paying, send the screenshot to your provider — they give you an activation code.</p>
+    ${planCardsHTML()}
+    <label class="l" style="margin-top:12px">Have an activation code?</label>
+    <textarea class="f" id="pdCode" rows="2" autocomplete="off" placeholder="Paste the code from your provider"></textarea>
+    <div id="pdMsg" class="small" style="margin:8px 0;min-height:18px"></div>
+    <div class="row-flex" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Close</button><button class="btn pri" id="pdGo">Activate</button></div>`);
+  wirePlanButtons();
+  $('pdGo').onclick = async () => {
+    $('pdMsg').innerHTML = '<span class="spin"></span> Checking…';
+    try { const i = await activate($('pdCode').value); $('pdMsg').innerHTML = '<span class="pos">Activated for ' + esc(i.shop) + '. Opening…</span>'; setTimeout(() => { closeModal(); location.reload(); }, 800); }
+    catch (e) { $('pdMsg').innerHTML = '<span class="neg">' + esc(e.message) + '</span>'; }
+  };
+}
+/* Full-screen lock shown when the free trial is over and no paid licence exists. */
+function renewalLockGate() {
+  return new Promise(res => {
+    showGate(`<h2 style="text-align:center;margin:0 0 4px;color:var(--bad)">🔒 Please Renewal</h2>
+      <p class="muted small" style="text-align:center;margin-bottom:12px">Your 7-day free trial has ended. To keep using RxBook, choose a 1-year plan and pay by any UPI app.</p>
+      ${planCardsHTML()}
+      <p class="muted small" style="text-align:center;margin:10px 0">💻 On a computer, scan a QR with your phone's UPI app.<br>After paying, your provider will send you an activation code.</p>
+      <label class="l">Activation code (after payment)</label>
+      <textarea class="f" id="lkCode" rows="2" autocomplete="off" placeholder="Paste the code from your provider"></textarea>
+      <div id="lkMsg" class="small" style="margin:8px 0;min-height:18px"></div>
+      <button class="btn pri" id="lkGo" style="width:100%">Activate &amp; unlock</button>
+      <p class="muted small" style="margin-top:12px;text-align:center">Your data is safe. It opens again the moment you activate.</p>`);
+    wirePlanButtons();
+    $('lkGo').onclick = async () => {
+      $('lkMsg').innerHTML = '<span class="spin"></span> Checking…';
+      try { const i = await activate($('lkCode').value); $('lkMsg').innerHTML = '<span class="pos">Activated for ' + esc(i.shop) + '. Opening…</span>'; setTimeout(() => { closeGate(); res(); }, 700); }
+      catch (e) { $('lkMsg').innerHTML = '<span class="neg">' + esc(e.message) + '</span>'; }
+    };
+  });
+}
 /* The signed licence code, sent to the reader service so it can verify the scan entitlement. */
 function scanToken() { return (LIC.info && LIC.info.code) || ''; }
 
@@ -173,6 +245,11 @@ function lockGate() {
 
 /* read-only banner + guard used by every save action */
 function licenseBanner() {
+  if (onTrial()) {
+    const dl = trialDaysLeft();
+    if (dl <= 0) return '';
+    return `<div class="note ${dl <= 3 ? 'warn' : 'ok'}" style="margin:0 0 14px">🎁 Free trial — <b>${dl} day${dl === 1 ? '' : 's'} left</b>. All features are unlocked, including bill scanning. <a href="#" onclick="License.plansDialog();return false">See plans &amp; renew</a></div>`;
+  }
   const d = LIC.daysLeft();
   if (LIC.readOnly) {
     const canPay = renewApiOn() || upiOn();
@@ -184,6 +261,8 @@ function licenseBanner() {
   return '';
 }
 function guardWrite() {
+  if (trialActive()) return true;
+  if (appLocked()) { toast('Your free trial has ended — please renew to continue'); renewalLockGate(); return false; }
   if (!LIC.readOnly) return true;
   toast('Licence expired — the app is read-only until renewed'); renewDialog(); return false;
 }
@@ -305,18 +384,23 @@ async function confirmPendingPayment() {
 /* called by app start before render() */
 async function licenseStart() {
   LIC.info = DB.getSetting('license', null);
-  if (!LIC.info) await activationGate();          // first run: must activate
-  LIC.info = DB.getSetting('license', null);
+  if (!LIC.info) {
+    // No paid licence yet → start (or continue) the free 7-day trial, no code needed.
+    if (!DB.getSetting('trialStart', '')) await DB.setSetting('trialStart', LIC.today());
+    if (trialExpired()) await renewalLockGate();     // trial over → locked until a code is entered
+    LIC.info = DB.getSetting('license', null);        // may now be set (code entered on the lock screen)
+  }
   // returning from an online payment? confirm it and auto-activate (may reload)
   if (LIC.info) await confirmPendingPayment();
   LIC.info = DB.getSetting('license', null);
-  // clock-tamper or past expiry -> read-only
-  LIC.readOnly = LIC.expired() || LIC.tampered();
+  // for a paid licence: clock-tamper or past expiry -> read-only
+  LIC.readOnly = LIC.info ? (LIC.expired() || LIC.tampered()) : false;
   const seen = DB.getSetting('lic_seen', '');
   if (!seen || LIC.today() > seen) await DB.setSetting('lic_seen', LIC.today());
   if (hasPassword()) await lockGate();
 }
 
 window.LIC = LIC;
-window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanPlan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, upiAmount, LICENSE_PUBKEY };
+window.License = { activate, parseCode, setPassword, checkPassword, hasPassword, resetPasswordWithCode, canScan, scanPlan, scanToken, licenseStart, licenseBanner, guardWrite, renewDialog, payToRenew, payDirectUpi, confirmPendingPayment, renewApiOn, upiOn, upiAmount, LICENSE_PUBKEY, onTrial, trialActive, trialDaysLeft, appLocked, plansDialog };
 window.renewDialog = renewDialog;
+window.plansDialog = plansDialog;
