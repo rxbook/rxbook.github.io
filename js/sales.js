@@ -362,8 +362,9 @@ function viewInvoice(inv) {
   const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
   modal(`<h3>${esc(inv)} · ${esc(h.patient || '')} <button class="btn sm x" onclick="closeModal()">✕</button></h3>
     <div style="background:#fff;color:#000;padding:10px;border-radius:10px;overflow:auto"><style>${PRINT_CSS.replace(/@page[^}]*}/, '').replace(/body\{[^}]*}/, '')}</style>${invoiceHTML(inv)}</div>
-    <div class="row-flex" style="margin-top:14px"><button class="btn bad" id="ivDel">Delete</button><span class="grow"></span><button class="btn" id="ivMod">✎ Modify</button><button class="btn pri" id="ivPr">🖨 Print</button></div>`, true);
+    <div class="row-flex" style="margin-top:14px"><button class="btn bad" id="ivDel">Delete</button><span class="grow"></span>${h.return ? '' : '<button class="btn" id="ivRet">↩ Return</button>'}<button class="btn" id="ivMod">✎ Modify</button><button class="btn pri" id="ivPr">🖨 Print</button></div>`, true);
   $('ivPr').onclick = () => printInvoice(inv);
+  if ($('ivRet')) $('ivRet').onclick = () => returnInvoice(inv);
   $('ivMod').onclick = () => { closeModal(); go('sale', { edit: inv }); };
   $('ivDel').onclick = async () => {
     if (!License.guardWrite()) return;
@@ -372,6 +373,55 @@ function viewInvoice(inv) {
     await DB.delMany('saleItems', ls.map(x => x.id));
     await DB.delMany('sales', DB.D.sales.filter(s => invKey(s.invoiceNo) === invKey(inv)).map(s => s.invoiceNo));
     closeModal(); toast('Invoice ' + inv + ' deleted (' + ls.length + ' product line(s) removed)'); render();
+  };
+}
+
+/* ================= SALES RETURN / REFUND =================
+   A return is stored as a negative sale + negative sale items, linked to the
+   original invoice. Stock goes back up on its own (sold decreases), and every
+   sales report reduces by the refund — no special cases anywhere else. */
+function returnInvoice(inv) {
+  if (!License.guardWrite()) return;
+  const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
+  const orig = DB.D.saleItems.filter(x => invKey(x.invoiceNo) === invKey(inv) && N(x.qtyPacks) > 0);
+  if (!orig.length) return toast('This invoice has no products to return.');
+  const retDone = {};
+  DB.D.saleItems.filter(x => x.return && invKey(x.origInv) === invKey(inv)).forEach(x => {
+    const k = DB.normKey(x.item) + '|' + DB.batchKey(x.batch);
+    retDone[k] = (retDone[k] || 0) + (-N(x.qtyPacks));
+  });
+  const lines = orig.map(l => {
+    const k = DB.normKey(l.item) + '|' + DB.batchKey(l.batch);
+    return { l, can: DB.r2x(N(l.qtyPacks) - (retDone[k] || 0)) };
+  }).filter(x => x.can > 0.0001);
+  if (!lines.length) return toast('All products of this invoice have already been returned.');
+  const rowsHtml = lines.map((x, i) => `<tr><td class="l">${esc(x.l.item)}</td><td>${esc(x.l.batch)}</td><td class="n">${qty0(x.can)}</td>
+    <td class="n"><input class="f" type="number" min="0" max="${x.can}" step="any" id="rq${i}" value="0" style="width:74px;text-align:right" inputmode="decimal"></td></tr>`).join('');
+  modal(`<h3>Return / refund — ${esc(inv)} <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <p class="muted small">Enter how many packs the customer is returning. Stock goes back and the refund is recorded. Returns are capped to what was sold.</p>
+    <div class="tw"><table class="t"><thead><tr><th class="l">Medicine</th><th>Batch</th><th class="n">Returnable</th><th class="n">Return qty</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+    <div id="retMsg" class="small" style="margin-top:8px;min-height:18px"></div>
+    <div class="row-flex" style="margin-top:12px"><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="retGo">↩ Save return</button></div>`, true);
+  const refundOf = i => { const x = lines[i], q = Math.min(N($('rq' + i).value), x.can); return (q > 0 && N(x.l.qtyPacks) > 0) ? N(x.l.net) * q / N(x.l.qtyPacks) : 0; };
+  const calc = () => { let amt = 0; lines.forEach((x, i) => amt += refundOf(i)); $('retMsg').innerHTML = amt > 0 ? 'Refund total: <b>' + money(DB.r2x(amt)) + '</b>' : ''; };
+  lines.forEach((x, i) => $('rq' + i).oninput = calc);
+  $('retGo').onclick = async () => {
+    if (!License.guardWrite()) return;
+    const today = DB.todayISO();
+    const retInv = 'RET-' + inv + '-' + (DB.D.sales.filter(s => s.return && invKey(s.origInv) === invKey(inv)).length + 1);
+    const rows = []; let refund = 0;
+    lines.forEach((x, i) => {
+      const q = DB.r2x(Math.min(N($('rq' + i).value), x.can));
+      if (!(q > 0)) return;
+      const net = DB.r2x((N(x.l.qtyPacks) > 0 ? N(x.l.net) / N(x.l.qtyPacks) : 0) * q);
+      refund += net;
+      rows.push({ date: today, item: x.l.item, qtyPacks: -q, batch: x.l.batch, invoiceNo: retInv, mrp: N(x.l.mrp), disc: N(x.l.disc), net: -net,
+        pack: N(x.l.pack), strip: -q, loose: 0, exp: x.l.exp || '', gst: N(x.l.gst), patient: h.patient || '', mfg: x.l.mfg || '', hsn: String(x.l.hsn || ''), freePcs: 0, return: true, origInv: inv });
+    });
+    if (!rows.length) return toast('Enter a return quantity for at least one product.');
+    await DB.putMany('saleItems', rows);
+    await DB.putMany('sales', [{ patient: h.patient || '', invoiceNo: retInv, date: today, total: -DB.r2x(refund), address: h.address || '', doctor: h.doctor || '', drReg: h.drReg || '', return: true, origInv: inv }]);
+    closeModal(); toast('Return saved for ' + inv + ' — stock restored, refund ' + money(DB.r2x(refund)) + ' recorded.', 5000); render();
   };
 }
 
@@ -400,7 +450,7 @@ PAGES.sales = q => {
   const tot = rows.reduce((a, x) => a + N(x.total), 0);
   $('page').innerHTML = periodCard(from, to, s, 'sales', 'Patient, invoice or doctor') +
     `<div class="note">${rows.length} invoice(s) · total ${money(tot)}. Tap an invoice to view, print, modify or delete it.</div>` +
-    table('sl', [{ h: 'Patient Name', f: x => esc(x.patient) }, { h: 'Invoice No', f: x => esc(x.invoiceNo) }, { h: 'Invoice Date', f: x => esc(DB.showDate(x.date)) }, { h: 'Items', n: 1, f: x => cnt[invKey(x.invoiceNo)] || 0 },
+    table('sl', [{ h: 'Patient Name', f: x => esc(x.patient) }, { h: 'Invoice No', f: x => esc(x.invoiceNo) + (x.return ? ' <span class="muted">(return)</span>' : '') }, { h: 'Invoice Date', f: x => esc(DB.showDate(x.date)) }, { h: 'Items', n: 1, f: x => cnt[invKey(x.invoiceNo)] || 0 },
       { h: 'Total Invoice Amount', n: 1, f: x => money(x.total) }, { h: 'Patient Address', f: x => esc(x.address) }, { h: 'Doctor Name', f: x => esc(x.doctor) }, { h: 'Dr. Register No', f: x => esc(x.drReg) }],
       rows, { click: 1, foot: ['TOTAL', rows.length + ' invoices', '', '', money(tot), '', '', ''], empty: 'No sales in this period.' });
   wirePeriod('sales');
