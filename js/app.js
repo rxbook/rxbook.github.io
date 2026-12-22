@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v67';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v68';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -17,6 +17,20 @@ alter table records enable row level security;
 create policy "shop access" on records for all to anon using (true) with check (true);`;
 
 function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms || 2600); }
+/* Background-error safety net: if an async job fails silently, tell the user kindly instead of leaving them guessing (throttled, ignores harmless cancels). */
+let _lastErrToast = 0;
+function reportBgError(src, err) {
+  try {
+    console.error(src || 'error', err);
+    const msg = String((err && (err.message || err.reason || err)) || '');
+    if (/abort|cancel|notallowed|the operation was|quota|load failed|networkerror|failed to fetch/i.test(msg)) return;  // benign/expected
+    const now = Date.now();
+    if (now - _lastErrToast < 5000) return;   // don't spam
+    _lastErrToast = now;
+    if (document.getElementById('toast')) toast('Something did not finish. Your data is safe — please try again.', 3600);
+  } catch (e) {}
+}
+window.addEventListener('unhandledrejection', e => reportBgError('unhandledrejection', e && e.reason));
 function modal(html, wide) { $('modalBox').className = 'modal-box' + (wide ? ' wide' : ''); $('modalBox').innerHTML = html; $('modal').classList.add('on'); }
 function closeModal() { $('modal').classList.remove('on'); $('modalBox').innerHTML = ''; }
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
@@ -1324,7 +1338,7 @@ async function importExcelFlow() {
     closeModal();
     toast('Added ' + rep.purchases.toLocaleString('en-IN') + ' new bill lines' + (rep.pSkip ? ', skipped ' + rep.pSkip.toLocaleString('en-IN') + ' already present' : '') + (rep.parties ? ' · ' + rep.parties + ' new distributors' : ''), 6000);
     go('dashboard'); render();
-  } catch (e) { closeModal(); toast('Import failed: ' + e.message, 6000); console.error(e); }
+  } catch (e) { closeModal(); toast((e && e.message) ? e.message : 'Import failed. Please check the file and try again.', 6000); console.error(e); }
 }
 function updateSyncDot() {
   const el = $('syncDot'); if (!el) return;

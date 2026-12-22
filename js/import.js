@@ -68,7 +68,13 @@ function headMap(row) {
 
 async function importWorkbook(file, onProgress) {
   await loadXLSX();
-  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+  let wb;
+  try {
+    wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+  } catch (e) {
+    throw new Error('This file could not be read as an Excel workbook. Please pick your PHARMACY_BILL.xlsm (or .xlsx) file and make sure it is not open in another app or damaged.');
+  }
+  if (!wb || !wb.SheetNames || !wb.SheetNames.length) throw new Error('This workbook has no sheets to import. Please check the file and try again.');
   const purchases = [], parties = [], sales = [], saleItems = [], adjust = [], adjustUndone = [];
   const report = { sheets: 0, lines: 0 };
   const rowsOf = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false });
@@ -141,6 +147,9 @@ async function importWorkbook(file, onProgress) {
   const known = new Set(parties.map(p => DB.normKey(p.name)));
   for (const l of purchases) { const k = DB.normKey(l.distributor); if (k && !known.has(k)) { known.add(k); parties.push({ name: k, address: '', gstin: '', pan: '', phone: '', licence: '' }); } }
 
+  if (!purchases.length && !parties.length && !saleItems.length && !adjust.length) {
+    throw new Error('No pharmacy data was found in this file. Please pick your PHARMACY_BILL workbook — the one with your distributor sheets, stock and sales.');
+  }
   return { purchases, parties, sales, saleItems, adjust, adjustUndone, shop, shopInfo, report };
 }
 
