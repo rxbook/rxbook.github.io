@@ -362,8 +362,9 @@ function viewInvoice(inv) {
   const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
   modal(`<h3>${esc(inv)} · ${esc(h.patient || '')} <button class="btn sm x" onclick="closeModal()">✕</button></h3>
     <div style="background:#fff;color:#000;padding:10px;border-radius:10px;overflow:auto"><style>${PRINT_CSS.replace(/@page[^}]*}/, '').replace(/body\{[^}]*}/, '')}</style>${invoiceHTML(inv)}</div>
-    <div class="row-flex" style="margin-top:14px"><button class="btn bad" id="ivDel">Delete</button><span class="grow"></span>${h.return ? '' : '<button class="btn" id="ivRet">↩ Return</button>'}<button class="btn" id="ivMod">✎ Modify</button><button class="btn pri" id="ivPr">🖨 Print</button></div>`, true);
+    <div class="row-flex" style="margin-top:14px"><button class="btn bad" id="ivDel">Delete</button><span class="grow"></span>${h.return ? '' : '<button class="btn" id="ivRet">↩ Return</button>'}<button class="btn" id="ivWa">💬 WhatsApp</button><button class="btn" id="ivMod">✎ Modify</button><button class="btn pri" id="ivPr">🖨 Print</button></div>`, true);
   $('ivPr').onclick = () => printInvoice(inv);
+  $('ivWa').onclick = () => whatsappInvoice(inv);
   if ($('ivRet')) $('ivRet').onclick = () => returnInvoice(inv);
   $('ivMod').onclick = () => { closeModal(); go('sale', { edit: inv }); };
   $('ivDel').onclick = async () => {
@@ -422,6 +423,42 @@ function returnInvoice(inv) {
     await DB.putMany('saleItems', rows);
     await DB.putMany('sales', [{ patient: h.patient || '', invoiceNo: retInv, date: today, total: -DB.r2x(refund), address: h.address || '', doctor: h.doctor || '', drReg: h.drReg || '', return: true, origInv: inv }]);
     closeModal(); toast('Return saved for ' + inv + ' — stock restored, refund ' + money(DB.r2x(refund)) + ' recorded.', 5000); render();
+  };
+}
+
+/* ================= WHATSAPP THE BILL =================
+   Opens WhatsApp with a ready-to-send text of the invoice. The customer's
+   number is remembered per patient for next time. India (+91) is assumed. */
+function waBillText(inv, h, ls) {
+  const shop = DB.getSetting('shopName', '') || 'Our Pharmacy';
+  const d = h.date || '', dt = d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '';
+  const lines = ls.map((x, i) => {
+    const q = N(x.strip) || N(x.qtyPacks) || N(x.pack) || 0;
+    return (i + 1) + '. ' + x.item + (q ? ' x' + qty0(Math.abs(q)) : '') + ' = ' + money(N(x.net));
+  }).join('\n');
+  const ph = DB.getSetting('shopPhone', '');
+  return shop + (ph ? '\n' + ph : '') + '\n' + (h.return ? 'RETURN NOTE' : 'Bill') + ': ' + inv + '   Date: ' + dt +
+    '\nPatient: ' + (h.patient || '') + '\n\n' + lines + '\n\nTotal: ' + money(N(h.total)) + '\nThank you!';
+}
+function whatsappInvoice(inv) {
+  const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
+  const ls = DB.D.saleItems.filter(x => invKey(x.invoiceNo) === invKey(inv));
+  const phones = DB.getSetting('patientPhones', {}) || {};
+  const pk = DB.normKey(h.patient || '');
+  modal(`<h3>Send bill on WhatsApp <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <label class="l">Customer WhatsApp number</label>
+    <input class="f" id="waNum" inputmode="numeric" placeholder="10-digit mobile" value="${esc(phones[pk] || '')}" autocomplete="off">
+    <p class="muted small" style="margin-top:6px">India (+91) is added automatically. The bill opens in WhatsApp ready to send.</p>
+    <div class="row-flex" style="margin-top:12px"><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="waGo">💬 Open WhatsApp</button></div>`);
+  $('waNum').focus();
+  $('waGo').onclick = async () => {
+    let num = String($('waNum').value || '').replace(/\D/g, '');
+    if (num.length < 10) return toast('Enter a valid mobile number (at least 10 digits).');
+    if (pk) { phones[pk] = num.slice(-10); try { await DB.setSetting('patientPhones', phones); } catch (e) {} }
+    if (num.length === 10) num = '91' + num;
+    const text = waBillText(inv, h, ls);
+    closeModal();
+    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank');
   };
 }
 
