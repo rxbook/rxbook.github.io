@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v62';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v63';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -121,6 +121,13 @@ PAGES.dashboard = () => {
   const expRows = [...expired, ...soon].sort((a, b) => a.exp - b.exp);
   const byDist = {}; bm.forEach(b => byDist[b.distributor] = (byDist[b.distributor] || 0) + b.total);
   const top = Object.entries(byDist).sort((a, b) => b[1] - a[1]).slice(0, 6), mx = top.length ? top[0][1] : 1;
+  // Sales trend (last 14 days) + top-selling medicines this month
+  const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const salesByDay = {}; DB.D.sales.forEach(x => { if (x.date) salesByDay[x.date] = (salesByDay[x.date] || 0) + N(x.total); });
+  const trend = []; for (let i = 13; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = isoD(d); trend.push({ k, day: d.getDate(), v: salesByDay[k] || 0 }); }
+  const trendMax = Math.max(1, ...trend.map(t => t.v)), trendTotal = trend.reduce((a, t) => a + t.v, 0);
+  const medBy = {}; DB.D.saleItems.forEach(x => { if ((x.date || '') >= mStart) { const k = DB.normKey(x.item); if (!k) return; (medBy[k] || (medBy[k] = { name: x.item, net: 0 })).net += N(x.net); } });
+  const topMeds = Object.values(medBy).sort((a, b) => b.net - a.net).slice(0, 6), medMax = topMeds.length ? topMeds[0].net : 1;
   $('page').innerHTML = `
     ${ready ? `<div class="note ok">📥 ${ready} bill${ready > 1 ? 's are' : ' is'} read and waiting for your check. <a href="#/scan">Review now</a></div>` : ''}
     <div class="kpis">
@@ -137,6 +144,11 @@ PAGES.dashboard = () => {
         { h: 'Date', f: b => esc(DB.showDate(b.date)) }, { h: 'Distributor', f: b => esc(b.distributor) }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'Value', n: 1, f: b => money(b.total) }],
         DB.bills().slice(0, 8), { click: 1, limit: 8 })}</div>
       <div class="card"><h2>This month by distributor</h2>${top.length ? top.map(([d, v]) => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(d)}</span><b>${money(v)}</b></div><div class="bar-h"><i style="width:${(100 * v / mx).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No bills this month yet.</div>'}</div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Sales — last 14 days <a class="sub" href="#/sales">All sales →</a></h2>${trendTotal ? `<div class="sales-chart">${trend.map(t => `<div class="sc-col" title="${esc(DB.showDate(t.k))}: ${money(t.v)}"><div class="sc-bar" style="height:${t.v ? Math.max(3, 100 * t.v / trendMax).toFixed(1) : 0}%"></div><div class="sc-lbl">${t.day}</div></div>`).join('')}</div>
+        <div class="row-flex small muted" style="justify-content:space-between;margin-top:8px"><span>14-day total <b>${money(trendTotal)}</b></span></div>` : '<div class="empty">No sales in the last 14 days yet.</div>'}</div>
+      <div class="card"><h2>Top-selling medicines <span class="sub">this month</span></h2>${topMeds.length ? topMeds.map(m => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(m.name)}</span><b>${money(m.net)}</b></div><div class="bar-h"><i style="width:${(100 * m.net / medMax).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No sales this month yet.</div>'}</div>
     </div>
     <div class="card"><h2>Expiring soon (in stock) <a class="sub" href="#/expiry">Expiry Search →</a></h2>${table('dexp', [
       { h: 'Medicine', f: s => esc(s.name) }, { h: 'Batch', f: s => esc(s.batch) }, { h: 'Expiry', f: s => `<span class="pill ${s.exp < ym ? 'bad' : 'warn'}">${DB.expShow(s.exp)}</span>` },
