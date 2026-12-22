@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v63';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v64';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -121,11 +121,22 @@ PAGES.dashboard = () => {
   const expRows = [...expired, ...soon].sort((a, b) => a.exp - b.exp);
   const byDist = {}; bm.forEach(b => byDist[b.distributor] = (byDist[b.distributor] || 0) + b.total);
   const top = Object.entries(byDist).sort((a, b) => b[1] - a[1]).slice(0, 6), mx = top.length ? top[0][1] : 1;
-  // Sales trend (last 14 days) + top-selling medicines this month
+  // --- Dashboard analytics: day-wise + monthly, for sales & purchases ---
   const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  const salesByDay = {}; DB.D.sales.forEach(x => { if (x.date) salesByDay[x.date] = (salesByDay[x.date] || 0) + N(x.total); });
-  const trend = []; for (let i = 13; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = isoD(d); trend.push({ k, day: d.getDate(), v: salesByDay[k] || 0 }); }
-  const trendMax = Math.max(1, ...trend.map(t => t.v)), trendTotal = trend.reduce((a, t) => a + t.v, 0);
+  const bills = DB.bills();
+  const salesByDay = {}, purchByDay = {};
+  DB.D.sales.forEach(x => { if (x.date) salesByDay[x.date] = (salesByDay[x.date] || 0) + N(x.total); });
+  bills.forEach(b => { if (b.date) purchByDay[b.date] = (purchByDay[b.date] || 0) + N(b.total); });
+  const dayArr = src => { const a = []; for (let i = 13; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = isoD(d); a.push({ lbl: d.getDate(), v: src[k] || 0, title: DB.showDate(k) }); } return a; };
+  const sDay = dayArr(salesByDay), pDay = dayArr(purchByDay);
+  const salesByMonth = {}, purchByMonth = {};
+  DB.D.sales.forEach(x => { if (x.date) { const m = x.date.slice(0, 7); salesByMonth[m] = (salesByMonth[m] || 0) + N(x.total); } });
+  bills.forEach(b => { if (b.date) { const m = b.date.slice(0, 7); purchByMonth[m] = (purchByMonth[m] || 0) + N(b.total); } });
+  const monArr = src => { const a = []; for (let i = 7; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); a.push({ lbl: d.toLocaleString('en-US', { month: 'short' }), v: src[k] || 0, title: d.toLocaleString('en-US', { month: 'short', year: 'numeric' }) }); } return a; };
+  const sMon = monArr(salesByMonth), pMon = monArr(purchByMonth);
+  const sumV = a => a.reduce((x, t) => x + t.v, 0), peakV = a => Math.max(1, ...a.map(t => t.v));
+  const vbars = (arr, max) => `<div class="sales-chart">${arr.map(t => `<div class="sc-col" title="${esc(t.title + ': ' + money(t.v))}"><div class="sc-bar" style="height:${t.v ? Math.max(3, 100 * t.v / max).toFixed(1) : 0}%"></div><div class="sc-lbl">${esc(String(t.lbl))}</div></div>`).join('')}</div>`;
+  const chartCard = (title, link, arr) => { const tot = sumV(arr); return `<div class="card"><h2>${title}${link || ''}</h2>${tot ? vbars(arr, peakV(arr)) + `<div class="row-flex small muted" style="justify-content:space-between;margin-top:8px"><span>Total <b>${money(tot)}</b></span></div>` : '<div class="empty">No data in this period yet.</div>'}</div>`; };
   const medBy = {}; DB.D.saleItems.forEach(x => { if ((x.date || '') >= mStart) { const k = DB.normKey(x.item); if (!k) return; (medBy[k] || (medBy[k] = { name: x.item, net: 0 })).net += N(x.net); } });
   const topMeds = Object.values(medBy).sort((a, b) => b.net - a.net).slice(0, 6), medMax = topMeds.length ? topMeds[0].net : 1;
   $('page').innerHTML = `
@@ -143,13 +154,17 @@ PAGES.dashboard = () => {
       <div class="card"><h2>Latest bills <a class="sub" href="#/purchases">All bills →</a></h2>${table('dbl', [
         { h: 'Date', f: b => esc(DB.showDate(b.date)) }, { h: 'Distributor', f: b => esc(b.distributor) }, { h: 'Invoice', f: b => esc(b.invoiceNo) }, { h: 'Value', n: 1, f: b => money(b.total) }],
         DB.bills().slice(0, 8), { click: 1, limit: 8 })}</div>
-      <div class="card"><h2>This month by distributor</h2>${top.length ? top.map(([d, v]) => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(d)}</span><b>${money(v)}</b></div><div class="bar-h"><i style="width:${(100 * v / mx).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No bills this month yet.</div>'}</div>
+      <div class="card"><h2>Purchases this month — by distributor</h2>${top.length ? top.map(([d, v]) => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(d)}</span><b>${money(v)}</b></div><div class="bar-h"><i style="width:${(100 * v / mx).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No bills this month yet.</div>'}</div>
     </div>
     <div class="grid2">
-      <div class="card"><h2>Sales — last 14 days <a class="sub" href="#/sales">All sales →</a></h2>${trendTotal ? `<div class="sales-chart">${trend.map(t => `<div class="sc-col" title="${esc(DB.showDate(t.k))}: ${money(t.v)}"><div class="sc-bar" style="height:${t.v ? Math.max(3, 100 * t.v / trendMax).toFixed(1) : 0}%"></div><div class="sc-lbl">${t.day}</div></div>`).join('')}</div>
-        <div class="row-flex small muted" style="justify-content:space-between;margin-top:8px"><span>14-day total <b>${money(trendTotal)}</b></span></div>` : '<div class="empty">No sales in the last 14 days yet.</div>'}</div>
-      <div class="card"><h2>Top-selling medicines <span class="sub">this month</span></h2>${topMeds.length ? topMeds.map(m => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(m.name)}</span><b>${money(m.net)}</b></div><div class="bar-h"><i style="width:${(100 * m.net / medMax).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No sales this month yet.</div>'}</div>
+      ${chartCard('Sales — last 14 days', ' <a class="sub" href="#/sales">All sales →</a>', sDay)}
+      ${chartCard('Purchases — last 14 days', ' <a class="sub" href="#/purchases">All bills →</a>', pDay)}
     </div>
+    <div class="grid2">
+      ${chartCard('Sales — by month', '', sMon)}
+      ${chartCard('Purchases — by month', '', pMon)}
+    </div>
+    <div class="card"><h2>Top-selling medicines <span class="sub">this month</span></h2>${topMeds.length ? topMeds.map(m => `<div style="margin-bottom:10px"><div class="row-flex small"><span class="grow">${esc(m.name)}</span><b>${money(m.net)}</b></div><div class="bar-h"><i style="width:${(100 * m.net / medMax).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty">No sales this month yet.</div>'}</div>
     <div class="card"><h2>Expiring soon (in stock) <a class="sub" href="#/expiry">Expiry Search →</a></h2>${table('dexp', [
       { h: 'Medicine', f: s => esc(s.name) }, { h: 'Batch', f: s => esc(s.batch) }, { h: 'Expiry', f: s => `<span class="pill ${s.exp < ym ? 'bad' : 'warn'}">${DB.expShow(s.exp)}</span>` },
       { h: 'In stock', n: 1, f: s => qty(s.rem) }, { h: 'Value', n: 1, f: s => money(s.value) }],
