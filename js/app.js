@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v64';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v65';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -135,7 +135,8 @@ PAGES.dashboard = () => {
   const monArr = src => { const a = []; for (let i = 7; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); a.push({ lbl: d.toLocaleString('en-US', { month: 'short' }), v: src[k] || 0, title: d.toLocaleString('en-US', { month: 'short', year: 'numeric' }) }); } return a; };
   const sMon = monArr(salesByMonth), pMon = monArr(purchByMonth);
   const sumV = a => a.reduce((x, t) => x + t.v, 0), peakV = a => Math.max(1, ...a.map(t => t.v));
-  const vbars = (arr, max) => `<div class="sales-chart">${arr.map(t => `<div class="sc-col" title="${esc(t.title + ': ' + money(t.v))}"><div class="sc-bar" style="height:${t.v ? Math.max(3, 100 * t.v / max).toFixed(1) : 0}%"></div><div class="sc-lbl">${esc(String(t.lbl))}</div></div>`).join('')}</div>`;
+  const kfmt = v => { if (!v) return ''; if (v >= 1e7) return (v / 1e7).toFixed(1).replace(/\.0$/, '') + 'Cr'; if (v >= 1e5) return (v / 1e5).toFixed(1).replace(/\.0$/, '') + 'L'; if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k'; return String(Math.round(v)); };
+  const vbars = (arr, max) => `<div class="sales-chart">${arr.map(t => `<div class="sc-col" title="${esc(t.title + ': ' + money(t.v))}"><div class="sc-val">${esc(kfmt(t.v))}</div><div class="sc-bar" style="height:${t.v ? Math.max(3, 76 * t.v / max).toFixed(1) : 0}%"></div><div class="sc-lbl">${esc(String(t.lbl))}</div></div>`).join('')}</div>`;
   const chartCard = (title, link, arr) => { const tot = sumV(arr); return `<div class="card"><h2>${title}${link || ''}</h2>${tot ? vbars(arr, peakV(arr)) + `<div class="row-flex small muted" style="justify-content:space-between;margin-top:8px"><span>Total <b>${money(tot)}</b></span></div>` : '<div class="empty">No data in this period yet.</div>'}</div>`; };
   const medBy = {}; DB.D.saleItems.forEach(x => { if ((x.date || '') >= mStart) { const k = DB.normKey(x.item); if (!k) return; (medBy[k] || (medBy[k] = { name: x.item, net: 0 })).net += N(x.net); } });
   const topMeds = Object.values(medBy).sort((a, b) => b.net - a.net).slice(0, 6), medMax = topMeds.length ? topMeds[0].net : 1;

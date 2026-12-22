@@ -160,9 +160,10 @@ table.lines tr.h1row td{box-shadow:inset 3px 0 0 var(--bad)}
 .steps{margin:6px 0 0;padding-left:20px}.steps li{margin:4px 0}
 code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:12.5px}
 .bar-h{height:8px;border-radius:999px;background:var(--panel2);overflow:hidden}.bar-h i{display:block;height:100%;background:var(--pri)}
-.sales-chart{display:flex;align-items:flex-end;gap:4px;height:130px;padding-top:6px}
-.sales-chart .sc-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
-.sales-chart .sc-bar{width:70%;max-width:22px;background:var(--pri);border-radius:5px 5px 0 0;min-height:2px}
+.sales-chart{display:flex;align-items:flex-end;gap:4px;height:160px;padding-top:6px}
+.sales-chart .sc-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px}
+.sales-chart .sc-val{font-size:9.5px;font-weight:700;color:var(--ink);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sales-chart .sc-bar{width:72%;max-width:22px;background:var(--pri);border-radius:5px 5px 0 0;min-height:2px}
 .sales-chart .sc-lbl{font-size:10px;color:var(--mute)}
 
 @media (max-width:1100px){.be{grid-template-columns:minmax(0,1fr)}.imgpane{position:static}.imgpane .view{max-height:55vh}.grid2{grid-template-columns:1fr}}
