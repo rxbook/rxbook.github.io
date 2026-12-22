@@ -227,4 +227,17 @@ async function exportWorkbook() {
   XLSX.writeFile(wb, 'PHARMACY_BILL_export_' + DB.todayISO() + '.xlsx');
 }
 
-window.Importer = { importWorkbook, applyImport, exportWorkbook, loadXLSX };
+/* ---------- CSV export (opens as a sheet on any phone — no Excel needed) ---------- */
+function csvCell(v) { if (v == null) v = ''; v = String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function aoaToCsv(rows) { return '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n'); }
+function stockCsv() {
+  const st = DB.stock().rows;
+  return aoaToCsv([['Product Name', 'Batch No', 'Purchased', 'Free', 'Total Qty', 'Sold Qty', 'Remaining', 'Total Value'],
+    ...st.map(s => [s.name, s.batch, s.pur, s.free, s.total, s.sold, s.rem, s.value])]);
+}
+function salesCsv() {
+  return aoaToCsv([['Date', 'Medicine Name', 'Qty Sold (packs)', 'Batch No', 'Invoice No', 'MRP', 'Discount %', 'Net Amount', 'Exp Date', 'Patient Name'],
+    ...DB.D.saleItems.map(x => [DB.showDate(x.date), x.item, x.qtyPacks, x.batch, x.invoiceNo, x.mrp, x.disc, x.net, x.exp, x.patient])]);
+}
+
+window.Importer = { importWorkbook, applyImport, exportWorkbook, loadXLSX, stockCsv, salesCsv };

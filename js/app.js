@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v61';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v62';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1122,7 +1122,9 @@ PAGES.settings = q => {
   <div class="card"><h2>💾 Data</h2>
     <p class="small muted" style="margin-top:0">${DB.D.purchases.length.toLocaleString('en-IN')} bill lines · ${DB.D.parties.length} distributors · ${DB.D.sales.length} sales invoices (${DB.D.saleItems.length} lines) · ${DB.D.adjust.length} stock adjustments. Data is stored on this device. Download a backup regularly.</p>
     <div class="row-flex"><button class="btn pri" id="sImp">⬆ Import Excel workbook (.xlsm)</button><button class="btn" id="sExp">⬇ Export to Excel</button>
+      <button class="btn" id="sCsv">📱 View as Sheet (CSV)</button>
       <button class="btn" id="sBak">⬇ Download backup</button><button class="btn" id="sRes">⬆ Restore backup</button><button class="btn bad" id="sWipe">Delete all data</button></div>
+    <p class="small muted" style="margin-top:6px">📱 <b>View as Sheet</b> makes a CSV file that opens in the free Google Sheets app on any phone — no Excel or computer needed.</p>
     <div id="impHist" class="small muted" style="margin-top:8px"></div>
     <p class="small muted">Use the backup file to move your data between the shop PC and your phone.</p>
     <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
@@ -1231,6 +1233,15 @@ PAGES.settings = q => {
   }
   $('sImp').onclick = importExcelFlow;
   $('sExp').onclick = () => Importer.exportWorkbook().catch(e => toast(e.message));
+  $('sCsv').onclick = () => {
+    modal(`<h3>📱 View as Sheet (CSV) <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+      <p class="small muted">Pick what to download. The file opens in the free <b>Google Sheets</b> app on any phone — no Excel or computer needed.</p>
+      <div class="row-flex" style="flex-direction:column;gap:8px;align-items:stretch">
+        <button class="btn pri" id="csvStock">📦 Current Stock</button>
+        <button class="btn pri" id="csvSales">🧾 Sales</button></div>`);
+    $('csvStock').onclick = () => { try { download('RxBook-stock-' + DB.todayISO() + '.csv', new Blob([Importer.stockCsv()], { type: 'text/csv' })); closeModal(); toast('Stock sheet downloaded'); } catch (e) { toast(e.message, 5000); } };
+    $('csvSales').onclick = () => { try { download('RxBook-sales-' + DB.todayISO() + '.csv', new Blob([Importer.salesCsv()], { type: 'text/csv' })); closeModal(); toast('Sales sheet downloaded'); } catch (e) { toast(e.message, 5000); } };
+  };
   $('sBak').onclick = async () => download('rxbook-backup-' + DB.todayISO() + '.json', new Blob([JSON.stringify(await DB.exportBackup())], { type: 'application/json' }));
   $('sRes').onclick = async () => {
     if (!License.guardWrite()) return;
