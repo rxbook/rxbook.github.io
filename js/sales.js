@@ -642,7 +642,7 @@ PAGES.gstr3b = q => {
   const si = DB.D.saleItems.filter(x => x.item && (x.date || '') >= from && (x.date || '') <= to);
   let oTx = 0, oC = 0, oS = 0, oNilEx = 0;
   si.forEach(x => { const g = N(x.gst), net = N(x.net); if (g > 0) { const tx = net / (1 + g / 100); oTx += tx; oC += (net - tx) / 2; oS += (net - tx) / 2; } else oNilEx += net; });
-  const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
+  const pu = DB.D.purchases.filter(l => l.item && !l.opening && (l.billDate || '') >= from && (l.billDate || '') <= to);
   let iTx = 0, iC = 0, iS = 0, iI = 0;
   pu.forEach(l => { const ig = N(l.igst), g = N(l.cgst) + N(l.sgst) + ig, net = N(l.net); if (g > 0) { const tx = net / (1 + g / 100), tax = net - tx; iTx += tx; if (ig > 0) iI += tax; else { iC += tax / 2; iS += tax / 2; } } });
   oTx = R(oTx); oC = R(oC); oS = R(oS); oNilEx = R(oNilEx); iTx = R(iTx); iC = R(iC); iS = R(iS); iI = R(iI);
@@ -709,7 +709,7 @@ PAGES.itc = q => {
   const m2 = n => DB.r2x(n).toFixed(2);
   const gstinOf = {}; DB.D.parties.forEach(p => { gstinOf[DB.normKey(p.name)] = String(p.gstin || '').toUpperCase(); });
   // purchase bills in the period, grouped by supplier + invoice
-  const pu = DB.D.purchases.filter(l => l.item && (l.billDate || '') >= from && (l.billDate || '') <= to);
+  const pu = DB.D.purchases.filter(l => l.item && !l.opening && (l.billDate || '') >= from && (l.billDate || '') <= to);
   const books = new Map();
   pu.forEach(l => { const ig = N(l.igst), g = N(l.cgst) + N(l.sgst) + ig, net = N(l.net), tx = g > 0 ? net / (1 + g / 100) : net, tax = net - tx;
     const key = l.distributor + '|' + invN(l.invoiceNo);

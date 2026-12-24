@@ -249,4 +249,91 @@ function salesCsv() {
     ...DB.D.saleItems.map(x => [DB.showDate(x.date), x.item, x.qtyPacks, x.batch, x.invoiceNo, x.mrp, x.disc, x.net, x.exp, x.patient])]);
 }
 
-window.Importer = { importWorkbook, applyImport, exportWorkbook, loadXLSX, stockCsv, salesCsv };
+/* ---------- Opening stock import (simple one-sheet Excel/CSV from any software) ---------- */
+const OPENING_DIST = 'OPENING STOCK';
+function openingTemplate() {
+  return aoaToCsv([
+    ['Medicine', 'Batch', 'Expiry', 'Qty', 'MRP', 'Rate', 'GST%'],
+    ['DOLO 650', 'B1024', '11/27', 120, 31.50, 24.80, 12],
+    ['PAN 40', 'PN882', '08/27', 60, 135, 96, 12],
+    ['AZITHRAL 500', 'AZ551', '03/27', 25, 112, 80.50, 12],
+  ]);
+}
+const S_ALIAS = {
+  item: ['medicine', 'medicinename', 'item', 'itemname', 'product', 'productname', 'name', 'drug', 'particulars', 'description', 'itemdescription'],
+  batch: ['batch', 'batchno', 'batchnumber', 'bno', 'lot', 'lotno', 'batchlot'],
+  exp: ['expiry', 'exp', 'expdate', 'expirydate', 'edate', 'expdt', 'expdt'],
+  qty: ['qty', 'quantity', 'qnty', 'stock', 'stockqty', 'closingqty', 'closingstock', 'balance', 'balanceqty', 'available', 'availableqty', 'onhand'],
+  mrp: ['mrp', 'mrprs', 'maximumretailprice'],
+  rate: ['rate', 'ptr', 'purchaserate', 'prate', 'cost', 'costprice', 'buyrate', 'purrate', 'netrate', 'landingrate'],
+  gst: ['gst', 'gstpct', 'gstrate', 'tax', 'taxpct', 'igst', 'gstper'],
+};
+function stockHeadMap(row) {
+  const h = (row || []).map(normH), out = {}, used = new Set();
+  for (const [k, names] of Object.entries(S_ALIAS)) {
+    let idx = h.findIndex((x, i) => x && !used.has(i) && names.includes(x));
+    if (idx < 0) idx = h.findIndex((x, i) => x && !used.has(i) && names.some(a => a.length >= 3 && (x.startsWith(a) || a.startsWith(x))));
+    if (idx < 0) idx = h.findIndex((x, i) => x && !used.has(i) && names.some(a => a.length >= 4 && x.includes(a)));
+    if (idx >= 0) { out[k] = idx; used.add(idx); }
+  }
+  return out;
+}
+async function readStockFile(file) {
+  await loadXLSX();
+  const nm = (file.name || '').toLowerCase();
+  let wb;
+  try {
+    if (nm.endsWith('.csv') || nm.endsWith('.txt')) {
+      const text = file.text ? await file.text() : await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('read')); r.readAsText(file); });
+      wb = XLSX.read(text, { type: 'string' });
+    } else {
+      wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+    }
+  } catch (e) { throw new Error('This file could not be read. Please use the template — an Excel (.xlsx) or CSV file.'); }
+  if (!wb || !wb.SheetNames || !wb.SheetNames.length) throw new Error('The file has no data in it.');
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null, blankrows: false });
+  if (!rows.length) throw new Error('The file is empty.');
+  let hi = -1, map = null;
+  for (let i = 0; i < Math.min(rows.length, 10); i++) { const m = stockHeadMap(rows[i]); if (m.item != null && m.qty != null) { hi = i; map = m; break; } }
+  if (hi < 0) throw new Error('Could not find the columns. Please keep the heading row: Medicine, Batch, Expiry, Qty, MRP, Rate, GST% (use the template).');
+  const out = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i]; if (!r) continue;
+    const item = txt(r[map.item]); if (!item) continue;
+    const qty = DB.num(r[map.qty]);
+    out.push({
+      item: item.toUpperCase().replace(/\s+/g, ' ').trim(),
+      batch: map.batch != null ? txt(r[map.batch]).toUpperCase() : '',
+      exp: map.exp != null ? expCell(r[map.exp]) : '',
+      qty, mrp: map.mrp != null ? DB.num(r[map.mrp]) : 0,
+      rate: map.rate != null ? DB.num(r[map.rate]) : 0,
+      gst: map.gst != null ? DB.num(r[map.gst]) : 0,
+    });
+  }
+  return out.filter(o => o.item && o.qty > 0);
+}
+async function applyOpeningStock(rows, date) {
+  const d = date || DB.todayISO(), now = new Date().toISOString();
+  const lines = rows.map(o => {
+    const gst = DB.num(o.gst), net = DB.r2x(DB.num(o.qty) * DB.num(o.rate));
+    return {
+      billDate: d, invoiceNo: OPENING_DIST, distributor: OPENING_DIST, item: DB.normKey(o.item), mfg: '', hsn: '',
+      batch: String(o.batch || '').toUpperCase().trim(), exp: DB.expNorm(o.exp), qty: DB.num(o.qty), free: 0,
+      mrp: DB.num(o.mrp), rate: DB.num(o.rate), disc: 0, cgst: gst / 2, sgst: gst / 2, igst: 0, net,
+      opening: true, source: 'opening', savedAt: now,
+    };
+  });
+  await DB.putMany('purchases', lines);
+  return lines.length;
+}
+function openingSummary() {
+  const o = DB.D.purchases.filter(l => l.opening);
+  return { n: o.length, value: DB.r2x(o.reduce((a, l) => a + DB.num(l.net), 0)) };
+}
+async function removeOpeningStock() {
+  const ids = DB.D.purchases.filter(l => l.opening).map(l => l.id);
+  if (ids.length) await DB.delMany('purchases', ids);
+  return ids.length;
+}
+
+window.Importer = { importWorkbook, applyImport, exportWorkbook, loadXLSX, stockCsv, salesCsv, openingTemplate, readStockFile, applyOpeningStock, openingSummary, removeOpeningStock };

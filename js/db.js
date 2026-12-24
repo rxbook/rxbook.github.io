@@ -263,6 +263,7 @@ function bills() {
   if (_cache.bills) return _cache.bills;
   const m = new Map();
   for (const l of D.purchases) {
+    if (l.opening) continue;   // opening stock is not a distributor purchase bill
     const k = normKey(l.distributor) + '|' + normKey(l.invoiceNo);
     let b = m.get(k);
     if (!b) { b = { key: k, distributor: l.distributor, invoiceNo: l.invoiceNo, date: l.billDate, lines: [], total: 0, qty: 0, free: 0, image: null }; m.set(k, b); }

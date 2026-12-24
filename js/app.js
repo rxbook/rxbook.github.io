@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v70';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v71';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1095,6 +1095,47 @@ function h1Report(R, pdf) {
 }
 
 /* ================= SETTINGS ================= */
+/* ---------- Opening stock import (simple Excel/CSV from any software) ---------- */
+function openingStockFlow() {
+  if (!License.guardWrite()) return;
+  const os = Importer.openingSummary();
+  modal(`<h3>📥 Opening stock <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <p class="small muted" style="margin-top:0">Bring the shop's current stock in from a simple file. Columns: <b>Medicine, Batch, Expiry, Qty, MRP, Rate, GST%</b>. Export it from the old software, or type it into the template.</p>
+    <ol class="small muted" style="margin:6px 0 10px 18px;padding:0;line-height:1.9">
+      <li>Download the blank template.</li><li>Fill it (export or type).</li><li>Upload it and check, then add.</li></ol>
+    <div class="row-flex" style="gap:10px;flex-wrap:wrap">
+      <button class="btn" id="osTpl">⬇ Download blank template</button>
+      <button class="btn pri" id="osUp">⬆ Upload filled Excel / CSV</button></div>
+    ${os.n ? `<p class="note" style="margin-top:12px">Already added: <b>${os.n}</b> opening line(s) · ${money(os.value)}
+      <button class="btn sm bad" id="osDel" style="margin-left:8px">Remove all</button></p>` : ''}`);
+  $('osTpl').onclick = () => { try { download('RxBook-opening-stock-template.csv', new Blob([Importer.openingTemplate()], { type: 'text/csv' })); toast('Template downloaded — fill it, then Upload.', 4000); } catch (e) { toast((e && e.message) || 'Could not download', 5000); } };
+  $('osUp').onclick = async () => {
+    const files = await pickFile('.xlsx,.xls,.csv,.txt'); const f = files && files[0]; if (!f) return;
+    modal('<h3>Reading ' + esc(f.name) + '…</h3><p class="muted">One moment.</p>');
+    let rows;
+    try { rows = await Importer.readStockFile(f); } catch (e) { closeModal(); return toast((e && e.message) || 'Could not read the file', 6000); }
+    if (!rows.length) { closeModal(); return toast('No stock rows found. Please use the template columns.', 6000); }
+    openingPreview(rows);
+  };
+  if ($('osDel')) $('osDel').onclick = async () => { if (!await ask('Remove opening stock', 'Remove all opening-stock lines you imported? Stock will reduce by that amount.', 'Remove all', true)) return; const n = await Importer.removeOpeningStock(); closeModal(); toast('Removed ' + n + ' opening-stock line(s)'); render(); };
+}
+function openingPreview(rows) {
+  const total = DB.r2x(rows.reduce((a, o) => a + DB.num(o.qty) * DB.num(o.rate), 0));
+  const body = rows.slice(0, 300).map(o => `<tr><td>${esc(o.item)}</td><td>${esc(o.batch || '-')}</td><td>${esc(o.exp || '')}</td><td class="n">${qty0(o.qty)}</td><td class="n">${(+o.mrp || 0).toFixed(2)}</td><td class="n">${(+o.rate || 0).toFixed(2)}</td><td class="n">${qty(o.gst)}</td></tr>`).join('');
+  modal(`<h3>Check &amp; add opening stock <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <div class="note ok">✅ ${rows.length} medicine(s) found · total stock value ${money(total)}</div>
+    <label class="l" style="margin-top:8px">Opening date</label><input class="f" type="date" id="osDate" value="${DB.todayISO()}" style="max-width:200px">
+    <div class="tw" style="margin-top:10px;max-height:44vh;overflow:auto"><table class="t"><thead><tr><th>Medicine</th><th>Batch</th><th>Exp</th><th class="n">Qty</th><th class="n">MRP</th><th class="n">Rate</th><th class="n">GST%</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${rows.length > 300 ? `<p class="small muted">Showing first 300; all ${rows.length} will be added.</p>` : ''}
+    <p class="small muted" style="margin-top:8px">Added as opening stock — <b>not</b> counted in GST ITC, but GST stays correct when you sell.</p>
+    <div class="row-flex" style="margin-top:12px"><span class="grow"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="osGo">✅ Add to stock (${rows.length})</button></div>`, true);
+  $('osGo').onclick = async () => {
+    if (!License.guardWrite()) return;
+    $('osGo').disabled = true;
+    const n = await Importer.applyOpeningStock(rows, $('osDate').value || DB.todayISO());
+    closeModal(); toast('Added ' + n + ' opening-stock line(s). Stock updated.', 5000); go('dashboard'); render();
+  };
+}
 function manageBarcodes() {
   const entries = Object.entries(window.Barcode ? Barcode.map() : {});
   modal(`<h3>Linked barcodes <button class="btn sm x" onclick="closeModal()">✕</button></h3>
@@ -1189,6 +1230,10 @@ PAGES.settings = q => {
       <div class="row-flex" style="margin-top:10px"><span id="sStorage" class="small muted">Checking storage…</span><span class="grow"></span><button class="btn" id="sClearImg">Clear bill photos</button></div>
       <p class="small muted" style="margin-top:6px">Turning this off keeps only the bill <b>data</b> (medicines, prices, batches) and uses almost no space. Clearing photos never deletes any bill data.</p>
     </div></div>
+  <div class="card"><h2>📥 Opening stock</h2>
+    <p class="small muted" style="margin-top:0">Bring a shop's <b>current stock</b> in from a simple Excel/CSV file — works with <b>any other software</b> (export the stock list), or just type it into the template. Added as <b>opening stock</b> with the right GST for selling; it is <b>not</b> counted as a GST purchase (no wrong ITC).</p>
+    <div class="row-flex"><button class="btn pri" id="sOpenStock">📥 Opening stock import</button><span id="sOpenInfo" class="small muted"></span></div>
+  </div>
   <div class="card"><h2>📷 Barcode billing</h2>
     <p class="small muted" style="margin-top:0">On the <b>Sales Invoice</b> screen, tap <b>📷 Scan barcode</b> to add a medicine by scanning the barcode on its strip or box. The first time you scan a product you link it to a medicine once; after that, scanning adds it automatically. Works best in Chrome on an Android phone.</p>
     <div class="row-flex" style="gap:8px;flex-wrap:wrap"><span class="small" id="bcCount"></span><span class="grow"></span><button class="btn" id="bcManage">Manage linked barcodes</button></div>
@@ -1196,6 +1241,11 @@ PAGES.settings = q => {
   $('sTheme').value = DB.getSetting('theme', '') || '';
   { const m = (window.Barcode ? Barcode.map() : {}), n = Object.keys(m).length; const el = $('bcCount'); if (el) el.innerHTML = n ? '<b>' + n + '</b> barcode' + (n > 1 ? 's' : '') + ' linked to medicines on this device.' : 'No barcodes linked yet.'; }
   if ($('bcManage')) $('bcManage').onclick = () => manageBarcodes();
+  if ($('sOpenStock')) {
+    const os = Importer.openingSummary();
+    if ($('sOpenInfo')) $('sOpenInfo').innerHTML = os.n ? 'Now: <b>' + os.n + '</b> opening line(s) · ' + money(os.value) : '';
+    $('sOpenStock').onclick = () => openingStockFlow();
+  }
   $('sRenew').onclick = () => (onTrial && License.plansDialog) ? License.plansDialog() : License.renewDialog();
   if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
   if ($('sProvider')) {
