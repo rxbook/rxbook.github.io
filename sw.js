@@ -2,7 +2,7 @@
    App files: ALWAYS revalidated against the network when online (so updates show at once,
    even behind GitHub Pages / browser HTTP caching); saved copy is used only when offline.
    Google/Gemini requests are never cached. */
-const VERSION = 'pb-v71';
+const VERSION = 'pb-v72';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/qrcode.js', 'js/db.js', 'js/h1.js', 'js/license.js', 'js/import.js', 'js/ai.js', 'js/app.js', 'js/sales.js', 'js/sync.js', 'js/scanner.js', 'js/barcode.js', 'js/compare.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 // Cache fresh copies on install (bypass the HTTP cache so a new version never installs stale files).
 self.addEventListener('install', e => e.waitUntil(
@@ -14,7 +14,9 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promi
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const u = new URL(req.url);
+  if (req.method !== 'GET' || u.origin !== location.origin) return;
+  if (u.pathname.startsWith('/visits/')) return;   // the separate "দোকান ডায়েরি" app has its own service worker
   // Network-first with forced revalidation: 'no-cache' makes the browser check the server
   // every time (cheap 304 when unchanged), so a new app version is never masked by a stale
   // HTTP-cached file. Falls back to the saved copy only when the network fails (offline).
