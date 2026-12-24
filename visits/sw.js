@@ -1,6 +1,6 @@
 /* RxBook Sathi — offline service worker (scoped to /visits/) */
 'use strict';
-const VERSION = 'dd-v4';
+const VERSION = 'dd-v5';
 const CACHE = 'rxbook-sathi-' + VERSION;
 const SHELL = [
   './',
