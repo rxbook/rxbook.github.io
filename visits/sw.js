@@ -1,7 +1,7 @@
-/* দোকান ডায়েরি — offline service worker (scoped to /visits/) */
+/* RxBook Sathi — offline service worker (scoped to /visits/) */
 'use strict';
-const VERSION = 'dd-v2';
-const CACHE = 'dokan-diary-' + VERSION;
+const VERSION = 'dd-v3';
+const CACHE = 'rxbook-sathi-' + VERSION;
 const SHELL = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('dokan-diary-') && k !== CACHE).map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith('rxbook-sathi-') || k.startsWith('dokan-diary-')) && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

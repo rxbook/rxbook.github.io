@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
-<title>RxBook সাথী</title>
+<title>RxBook Sathi</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --pri:#0f766e;--pri2:#17a98f;--ink:#13211f;--mute:#5c6f6b;--line:#e3ece9;
@@ -19,8 +19,8 @@
       --soft:#173029;--good-bg:#12271b;--warn-bg:#2a2112;--shadow:0 6px 18px rgba(0,0,0,.35);}
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
-  body{font-family:'Noto Sans Bengali',system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding-bottom:90px;}
-  .top{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#0e6b5e,#12907e);color:#fff;padding:14px 16px calc(14px + env(safe-area-inset-top,0)) 16px;padding-top:max(14px,env(safe-area-inset-top));box-shadow:0 2px 10px rgba(0,0,0,.12);}
+  body{font-family:'Poppins',system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding-bottom:90px;}
+  .top{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#0e6b5e,#12907e);color:#fff;padding:14px 16px;padding-top:max(14px,env(safe-area-inset-top));box-shadow:0 2px 10px rgba(0,0,0,.12);}
   .top h1{font-size:19px;font-weight:700;display:flex;align-items:center;gap:8px;}
   .stats{display:flex;gap:8px;margin-top:10px;}
   .stat{flex:1;background:rgba(255,255,255,.16);border-radius:12px;padding:8px 10px;text-align:center;}
@@ -54,7 +54,6 @@
   .empty{text-align:center;color:var(--mute);padding:48px 20px;}
   .empty .big{font-size:46px;}
   .fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0));z-index:30;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;border:0;border-radius:999px;padding:15px 22px;font-size:16px;font-weight:700;box-shadow:0 8px 22px rgba(15,118,110,.4);cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:8px;}
-  /* modal */
   .ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;display:none;align-items:flex-end;justify-content:center;}
   .ov.on{display:flex;}
   .sheet{background:var(--panel);width:100%;max-width:560px;border-radius:20px 20px 0 0;max-height:92vh;overflow-y:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom,0));}
@@ -80,50 +79,50 @@
 </head>
 <body>
   <div class="top">
-    <h1>📓 <span id="appName">RxBook সাথী</span></h1>
+    <h1>📓 <span id="appName">RxBook Sathi</span></h1>
     <div class="stats">
-      <div class="stat"><b id="stTotal">0</b><span>মোট দোকান</span></div>
-      <div class="stat"><b id="stAgreed">0</b><span>✅ রাজি</span></div>
-      <div class="stat"><b id="stFollow">0</b><span>📅 ফলো-আপ</span></div>
+      <div class="stat"><b id="stTotal">0</b><span>Total shops</span></div>
+      <div class="stat"><b id="stAgreed">0</b><span>✅ Agreed</span></div>
+      <div class="stat"><b id="stFollow">0</b><span>📅 Follow-up</span></div>
     </div>
   </div>
 
   <div class="wrap">
-    <input class="search" id="search" placeholder="🔍 দোকান খুঁজুন (নাম / এলাকা / ফোন)">
+    <input class="search" id="search" placeholder="🔍 Search shops (name / area / phone)">
     <div class="chips" id="chips">
-      <button class="chip on" data-f="all">সব</button>
-      <button class="chip" data-f="agreed">✅ রাজি</button>
-      <button class="chip" data-f="pending">বাকি</button>
-      <button class="chip" data-f="follow">📅 ফলো-আপ</button>
+      <button class="chip on" data-f="all">All</button>
+      <button class="chip" data-f="agreed">✅ Agreed</button>
+      <button class="chip" data-f="pending">Pending</button>
+      <button class="chip" data-f="follow">📅 Follow-up</button>
     </div>
     <div class="list" id="list"></div>
     <div class="menu">
-      <button class="mb" id="mExport">⬇ CSV ডাউনলোড</button>
-      <button class="mb" id="mBackup">💾 ব্যাকআপ</button>
-      <button class="mb" id="mRestore">⬆ রিস্টোর</button>
+      <button class="mb" id="mExport">⬇ Download CSV</button>
+      <button class="mb" id="mBackup">💾 Backup</button>
+      <button class="mb" id="mRestore">⬆ Restore</button>
     </div>
-    <div class="foot">সব তথ্য শুধু এই ফোনেই থাকে · নিয়মিত ব্যাকআপ নিন<br><a href="https://rxbook.github.io/" target="_blank">RxBook</a> — আপনার বিক্রয় সঙ্গী</div>
+    <div class="foot">All data stays only on this phone · Back up regularly<br><a href="https://rxbook.github.io/" target="_blank">RxBook</a> — your selling companion</div>
   </div>
 
-  <button class="fab" id="fab">➕ নতুন দোকান</button>
+  <button class="fab" id="fab">➕ New shop</button>
 
   <!-- add / edit sheet -->
   <div class="ov" id="ov">
     <div class="sheet">
-      <h2><span id="shTitle">নতুন দোকান</span><button class="x" id="shClose">✕</button></h2>
+      <h2><span id="shTitle">New shop</span><button class="x" id="shClose">✕</button></h2>
       <input type="hidden" id="fId">
-      <div class="fld"><label>দোকানের নাম *</label><input id="fName" placeholder="যেমন: মা মেডিকেল"></div>
-      <div class="fld"><label>ঠিকানা / এলাকা</label><input id="fAddr" placeholder="যেমন: স্টেশন রোড, বর্ধমান"></div>
+      <div class="fld"><label>Shop name *</label><input id="fName" placeholder="e.g. Maa Medical"></div>
+      <div class="fld"><label>Address / area</label><input id="fAddr" placeholder="e.g. Station Road, Burdwan"></div>
       <div class="row2">
-        <div class="fld"><label>ফোন নম্বর</label><input id="fPhone" type="tel" inputmode="numeric" placeholder="98xxxxxxxx"></div>
-        <div class="fld"><label>WhatsApp নম্বর</label><input id="fWa" type="tel" inputmode="numeric" placeholder="98xxxxxxxx">
-          <button class="sameas" id="fSame">ফোন নম্বরের মতোই</button></div>
+        <div class="fld"><label>Phone number</label><input id="fPhone" type="tel" inputmode="numeric" placeholder="98xxxxxxxx"></div>
+        <div class="fld"><label>WhatsApp number</label><input id="fWa" type="tel" inputmode="numeric" placeholder="98xxxxxxxx">
+          <button class="sameas" id="fSame">Same as phone</button></div>
       </div>
       <div class="fld"><label>Email</label><input id="fEmail" type="email" inputmode="email" placeholder="shop@email.com"></div>
-      <div class="fld"><label>📅 পরের বার কবে যাবেন (ফলো-আপ)</label><input id="fFollow" type="date"></div>
-      <div class="fld"><label>নোট (দোকানদার কী বলল)</label><textarea id="fNote" rows="2" placeholder="যেমন: ভাবছে, ছেলের সাথে কথা বলবে..."></textarea></div>
-      <div class="agbox"><input type="checkbox" id="fAgreed"><label for="fAgreed">✅ রাজি হয়েছে — আমার অ্যাপ নিয়েছে</label></div>
-      <button class="save" id="fSave">সেভ করুন</button>
+      <div class="fld"><label>📅 Next visit (follow-up)</label><input id="fFollow" type="date"></div>
+      <div class="fld"><label>Note (what the owner said)</label><textarea id="fNote" rows="2" placeholder="e.g. Thinking about it, will ask his son..."></textarea></div>
+      <div class="agbox"><input type="checkbox" id="fAgreed"><label for="fAgreed">✅ Agreed — took my app</label></div>
+      <button class="save" id="fSave">Save</button>
     </div>
   </div>
 
@@ -169,26 +168,26 @@ function render(){
   }).filter(matches);
   var L=$('list');
   if(!rows.length){
-    L.innerHTML='<div class="empty"><div class="big">🏪</div><p>'+(shops.length?'কিছু পাওয়া যায়নি।':'এখনও কোনো দোকান যোগ করেননি।<br>নিচের <b>➕ নতুন দোকান</b> বোতামে চাপুন।')+'</p></div>';
+    L.innerHTML='<div class="empty"><div class="big">🏪</div><p>'+(shops.length?'Nothing found.':'No shops added yet.<br>Tap <b>➕ New shop</b> below.')+'</p></div>';
     return;
   }
   L.innerHTML=rows.map(function(s){
     var waLink=wa(s.whatsapp||s.phone);
     var fuDue=s.followUp && !s.agreed;
-    var badge=s.agreed?'<span class="badge ok">✅ রাজি</span>':(fuDue?'<span class="badge fu">📅 '+showDate(s.followUp)+'</span>':'');
+    var badge=s.agreed?'<span class="badge ok">✅ Agreed</span>':(fuDue?'<span class="badge fu">📅 '+showDate(s.followUp)+'</span>':'');
     return '<div class="card'+(s.agreed?' agreed':'')+'" data-id="'+s.id+'">'+
       '<div class="ch"><div><div class="name">'+esc(s.name)+'</div>'+
         (s.address?'<div class="addr">📍 '+esc(s.address)+'</div>':'')+
       '</div>'+badge+'</div>'+
       '<div class="acts">'+
-        '<a class="act" '+(s.phone?('href="tel:'+esc(digits(s.phone))+'"'):'aria-disabled="true"')+'><span class="i">📞</span>কল</a>'+
+        '<a class="act" '+(s.phone?('href="tel:'+esc(digits(s.phone))+'"'):'aria-disabled="true"')+'><span class="i">📞</span>Call</a>'+
         '<a class="act" '+(waLink?('href="'+waLink+'" target="_blank"'):'aria-disabled="true"')+'><span class="i">💬</span>WhatsApp</a>'+
         '<a class="act" '+(s.email?('href="mailto:'+esc(s.email)+'"'):'aria-disabled="true"')+'><span class="i">✉️</span>Email</a>'+
-        '<a class="act" '+(s.address?('href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.address)+'" target="_blank"'):'aria-disabled="true"')+'><span class="i">📍</span>ম্যাপ</a>'+
+        '<a class="act" '+(s.address?('href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.address)+'" target="_blank"'):'aria-disabled="true"')+'><span class="i">📍</span>Map</a>'+
       '</div>'+
       (s.note?'<div class="note">📝 '+esc(s.note)+'</div>':'')+
-      '<div class="agln"><label><input type="checkbox" data-ag="'+s.id+'"'+(s.agreed?' checked':'')+'> রাজি হয়েছে (অ্যাপ নিয়েছে)</label>'+
-        '<button class="mini" data-edit="'+s.id+'">✏️ এডিট</button>'+
+      '<div class="agln"><label><input type="checkbox" data-ag="'+s.id+'"'+(s.agreed?' checked':'')+'> Agreed (took the app)</label>'+
+        '<button class="mini" data-edit="'+s.id+'">✏️ Edit</button>'+
         '<button class="mini del" data-del="'+s.id+'">🗑</button></div>'+
     '</div>';
   }).join('');
@@ -196,7 +195,7 @@ function render(){
 
 /* ---- open / close sheet ---- */
 function openSheet(s){
-  $('shTitle').textContent=s?'দোকান এডিট':'নতুন দোকান';
+  $('shTitle').textContent=s?'Edit shop':'New shop';
   $('fId').value=s?s.id:'';
   $('fName').value=s?s.name||'':''; $('fAddr').value=s?s.address||'':'';
   $('fPhone').value=s?s.phone||'':''; $('fWa').value=s?s.whatsapp||'':'';
@@ -209,27 +208,27 @@ function closeSheet(){ $('ov').classList.remove('on'); }
 
 function saveForm(){
   var name=$('fName').value.trim();
-  if(!name){ toast('দোকানের নাম দিন'); $('fName').focus(); return; }
+  if(!name){ toast('Enter the shop name'); $('fName').focus(); return; }
   var id=$('fId').value, now=Date.now();
   var data={ name:name, address:$('fAddr').value.trim(), phone:$('fPhone').value.trim(),
     whatsapp:$('fWa').value.trim(), email:$('fEmail').value.trim(), followUp:$('fFollow').value||'',
     note:$('fNote').value.trim(), agreed:$('fAgreed').checked, updatedAt:now };
   if(id){ var i=shops.findIndex(function(s){return s.id===id;}); if(i>=0) shops[i]=Object.assign(shops[i],data); }
   else { data.id=uid(); data.createdAt=now; shops.push(data); }
-  save(); render(); closeSheet(); toast(id?'সেভ হয়েছে':'দোকান যোগ হয়েছে ✅');
+  save(); render(); closeSheet(); toast(id?'Saved':'Shop added ✅');
 }
 
 /* ---- CSV / backup / restore ---- */
 function dl(name, text, type){ var b=new Blob([text],{type:type||'text/plain'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);},3000); }
 function csvCell(v){ v=(v==null?'':String(v)); return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
 function exportCsv(){
-  if(!shops.length){ toast('কোনো দোকান নেই'); return; }
-  var head=['দোকান','ঠিকানা','ফোন','WhatsApp','Email','রাজি','ফলো-আপ','নোট','যোগের তারিখ'];
-  var rows=shops.map(function(s){ return [s.name,s.address,s.phone,s.whatsapp,s.email,(s.agreed?'হ্যাঁ':'না'),s.followUp,s.note,(s.createdAt?new Date(s.createdAt).toLocaleDateString('en-IN'):'')]; });
+  if(!shops.length){ toast('No shops yet'); return; }
+  var head=['Shop','Address','Phone','WhatsApp','Email','Agreed','Follow-up','Note','Added on'];
+  var rows=shops.map(function(s){ return [s.name,s.address,s.phone,s.whatsapp,s.email,(s.agreed?'Yes':'No'),s.followUp,s.note,(s.createdAt?new Date(s.createdAt).toLocaleDateString('en-IN'):'')]; });
   var csv='\uFEFF'+[head].concat(rows).map(function(r){return r.map(csvCell).join(',');}).join('\r\n');
-  dl('rxbook-sathi-'+today()+'.csv', csv, 'text/csv'); toast('CSV ডাউনলোড হয়েছে');
+  dl('rxbook-sathi-'+today()+'.csv', csv, 'text/csv'); toast('CSV downloaded');
 }
-function backup(){ dl('rxbook-sathi-backup-'+today()+'.json', JSON.stringify(shops), 'application/json'); toast('ব্যাকআপ ডাউনলোড হয়েছে'); }
+function backup(){ dl('rxbook-sathi-backup-'+today()+'.json', JSON.stringify(shops), 'application/json'); toast('Backup downloaded'); }
 function restore(file){
   var r=new FileReader();
   r.onload=function(){ try{
@@ -237,8 +236,8 @@ function restore(file){
     var byId={}; shops.forEach(function(s){byId[s.id]=s;});
     data.forEach(function(s){ if(s&&s.name){ if(!s.id)s.id=uid(); byId[s.id]=Object.assign(byId[s.id]||{},s); } });
     shops=Object.keys(byId).map(function(k){return byId[k];});
-    save(); render(); toast('রিস্টোর হয়েছে ✅ ('+data.length+' টি)');
-  }catch(e){ toast('ফাইলটি পড়া গেল না'); } };
+    save(); render(); toast('Restored ✅ ('+data.length+')');
+  }catch(e){ toast('Could not read the file'); } };
   r.readAsText(file);
 }
 
@@ -251,16 +250,16 @@ $('fSame').onclick=function(){ $('fWa').value=$('fPhone').value; };
 $('search').oninput=function(){ q=this.value.trim().toLowerCase(); render(); };
 $('chips').onclick=function(e){ var b=e.target.closest('.chip'); if(!b)return; filter=b.dataset.f; [].forEach.call(this.children,function(c){c.classList.toggle('on',c===b);}); render(); };
 $('list').onclick=function(e){
-  var ag=e.target.closest('[data-ag]'); if(ag){ var s=shops.find(function(x){return x.id===ag.dataset.ag;}); if(s){ s.agreed=ag.checked; s.updatedAt=Date.now(); save(); render(); toast(s.agreed?'🎉 দারুণ! রাজি হয়েছে':'আপডেট হয়েছে'); } return; }
+  var ag=e.target.closest('[data-ag]'); if(ag){ var s=shops.find(function(x){return x.id===ag.dataset.ag;}); if(s){ s.agreed=ag.checked; s.updatedAt=Date.now(); save(); render(); toast(s.agreed?'🎉 Great! Marked as agreed':'Updated'); } return; }
   var ed=e.target.closest('[data-edit]'); if(ed){ openSheet(shops.find(function(x){return x.id===ed.dataset.edit;})); return; }
-  var dl2=e.target.closest('[data-del]'); if(dl2){ var sp=shops.find(function(x){return x.id===dl2.dataset.del;}); if(sp && confirm('"'+sp.name+'" মুছে ফেলবেন?')){ shops=shops.filter(function(x){return x.id!==dl2.dataset.del;}); save(); render(); toast('মুছে ফেলা হয়েছে'); } return; }
+  var dl2=e.target.closest('[data-del]'); if(dl2){ var sp=shops.find(function(x){return x.id===dl2.dataset.del;}); if(sp && confirm('Delete "'+sp.name+'"?')){ shops=shops.filter(function(x){return x.id!==dl2.dataset.del;}); save(); render(); toast('Deleted'); } return; }
 };
 $('mExport').onclick=exportCsv;
 $('mBackup').onclick=backup;
 $('mRestore').onclick=function(){ $('fileIn').click(); };
 $('fileIn').onchange=function(){ if(this.files[0]) restore(this.files[0]); this.value=''; };
 
-/* custom app name (set once chosen) */
+/* custom app name (if ever set) */
 (function(){ var n=localStorage.getItem(NAMEKEY); if(n){ $('appName').textContent=n; document.title=n; } })();
 
 load(); render();
