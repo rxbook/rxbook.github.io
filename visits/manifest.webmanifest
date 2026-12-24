@@ -1,8 +1,9 @@
 {
+  "id": "rxvisits-app",
   "name": "RxVisits",
   "short_name": "RxVisits",
-  "start_url": ".",
-  "scope": ".",
+  "start_url": "/visits/",
+  "scope": "/visits/",
   "display": "standalone",
   "background_color": "#0f766e",
   "theme_color": "#0f766e",
