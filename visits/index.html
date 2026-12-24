@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
-<title>দোকান ডায়েরি</title>
+<title>RxBook সাথী</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -80,7 +80,7 @@
 </head>
 <body>
   <div class="top">
-    <h1>📓 <span id="appName">দোকান ডায়েরি</span></h1>
+    <h1>📓 <span id="appName">RxBook সাথী</span></h1>
     <div class="stats">
       <div class="stat"><b id="stTotal">0</b><span>মোট দোকান</span></div>
       <div class="stat"><b id="stAgreed">0</b><span>✅ রাজি</span></div>
@@ -227,9 +227,9 @@ function exportCsv(){
   var head=['দোকান','ঠিকানা','ফোন','WhatsApp','Email','রাজি','ফলো-আপ','নোট','যোগের তারিখ'];
   var rows=shops.map(function(s){ return [s.name,s.address,s.phone,s.whatsapp,s.email,(s.agreed?'হ্যাঁ':'না'),s.followUp,s.note,(s.createdAt?new Date(s.createdAt).toLocaleDateString('en-IN'):'')]; });
   var csv='\uFEFF'+[head].concat(rows).map(function(r){return r.map(csvCell).join(',');}).join('\r\n');
-  dl('dokan-diary-'+today()+'.csv', csv, 'text/csv'); toast('CSV ডাউনলোড হয়েছে');
+  dl('rxbook-sathi-'+today()+'.csv', csv, 'text/csv'); toast('CSV ডাউনলোড হয়েছে');
 }
-function backup(){ dl('dokan-diary-backup-'+today()+'.json', JSON.stringify(shops), 'application/json'); toast('ব্যাকআপ ডাউনলোড হয়েছে'); }
+function backup(){ dl('rxbook-sathi-backup-'+today()+'.json', JSON.stringify(shops), 'application/json'); toast('ব্যাকআপ ডাউনলোড হয়েছে'); }
 function restore(file){
   var r=new FileReader();
   r.onload=function(){ try{

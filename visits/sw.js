@@ -1,6 +1,6 @@
 /* দোকান ডায়েরি — offline service worker (scoped to /visits/) */
 'use strict';
-const VERSION = 'dd-v1';
+const VERSION = 'dd-v2';
 const CACHE = 'dokan-diary-' + VERSION;
 const SHELL = [
   './',
