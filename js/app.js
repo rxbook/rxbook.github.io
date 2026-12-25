@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v74';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v75';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1172,9 +1172,45 @@ PAGES.settings = q => {
   const licStatus = onTrial ? `<span class="pill ${trialLeft <= 3 ? 'warn' : 'ok'}">Free trial · ${trialLeft} day${trialLeft === 1 ? '' : 's'} left</span>`
     : LIC.readOnly ? `<span class="pill bad">Expired ${esc(DB.showDate(L.exp))}</span>`
     : L ? `<span class="pill ${dl <= 15 ? 'warn' : 'ok'}">${dl} day${dl === 1 ? '' : 's'} left · ends ${esc(DB.showDate(L.exp))}</span>` : '';
-  // The in-app AI setup is removed entirely. Bill reading is done only by the owner's
-  // private reader service (the Cloudflare Worker), configured outside the app.
-  const aiCards = '';
+  // Bill reading (AI): shown only in direct-key mode. If the owner runs a private
+  // reader service (AI_PROXY_URL set), reading is handled there and no key UI is shown.
+  const aiCards = AI.managed() ? '' : `
+  <div class="card" id="sec-ai"><h2>🤖 Bill reading (AI)</h2>
+    <p class="small" style="margin-top:0">Reading a bill photo into stock needs an AI key. Choose which reader to use — the key is stored <b>only on this device</b>.</p>
+    <label class="l">Reader</label>
+    <select class="f" id="sProvider">
+      <option value="">Automatic (use the key you added)</option>
+      <option value="claude">Anthropic Claude (most accurate)</option>
+      <option value="gemini">Google Gemini (free tier)</option>
+      <option value="openai">OpenAI GPT</option>
+    </select>
+    <p class="small muted" id="sProvNow" style="margin:8px 0 0"></p>
+    <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+      <b>Anthropic Claude</b> <span class="pill ok">recommended</span>
+      <p class="small muted" style="margin:4px 0 8px">Get a key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> → API keys (starts with <code>sk-ant-</code>). Claude is paid (no free tier) — add a little credit under <b>Billing</b>.</p>
+      <div class="fields">
+        <div style="grid-column:1/-1"><label class="l">Claude API key</label><input class="f" id="sClaudeKey" value="${g('claudeKey')}" placeholder="sk-ant-..." autocomplete="off" spellcheck="false"></div>
+        <div><label class="l">Model</label><input class="f" id="sClaudeModel" value="${g('claudeModel')}" placeholder="${esc(AI.CLAUDE_DEFAULT_MODEL)}" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">Leave the model blank to use <b>${esc(AI.CLAUDE_DEFAULT_MODEL)}</b> (accurate on dense bills). Cheapest: <code>claude-haiku-5-5</code>. Hardest bills: <code>claude-opus-5-6</code>.</p>
+      <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sClaudeSave">Save</button><button class="btn" id="sClaudeTest">Test key</button><span id="sClaudeMsg" class="small"></span></div>
+    </div>
+    <details class="small" style="margin-top:14px"><summary><b>Other readers (Gemini free / OpenAI)</b></summary>
+      <div style="margin-top:10px">
+        <b>Google Gemini</b> <span class="pill ok">free tier</span>
+        <p class="small muted" style="margin:4px 0 8px">Free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+        <div class="fields"><div style="grid-column:1/-1"><label class="l">Gemini API key</label><input class="f" id="sKey" value="${g('geminiKey')}" placeholder="AIza..." autocomplete="off" spellcheck="false"></div>
+          <div><label class="l">Model</label><input class="f" id="sModel" value="${g('geminiModel')}" placeholder="${esc(AI.GEMINI_DEFAULT_MODEL)}" autocomplete="off" spellcheck="false"></div></div>
+        <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sKeySave">Save</button><button class="btn" id="sKeyTest">Test key</button><span id="sKeyMsg" class="small"></span></div>
+      </div>
+      <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+        <b>OpenAI GPT</b>
+        <div class="fields"><div style="grid-column:1/-1"><label class="l">OpenAI API key</label><input class="f" id="sOpenaiKey" value="${g('openaiKey')}" placeholder="sk-..." autocomplete="off" spellcheck="false"></div>
+          <div><label class="l">Model</label><input class="f" id="sOpenaiModel" value="${g('openaiModel')}" placeholder="${esc(AI.OPENAI_DEFAULT_MODEL)}" autocomplete="off" spellcheck="false"></div></div>
+        <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
+      </div>
+    </details>
+  </div>`;
   $('page').innerHTML = `
   <div class="card"><h2>🔐 Licence &amp; security</h2>
     <div class="row-flex" style="margin-bottom:10px"><div class="grow"><b>${esc(L ? L.shop : (onTrial ? 'Free trial' : ''))}</b> ${licStatus}<div class="muted small">${onTrial ? 'All features unlocked during the trial. Pay a plan to keep using the app after it ends.' : (L && L.plan ? 'Plan: ' + esc(L.plan) + ' · ' : '') + (L && L.activatedAt ? 'Activated ' + esc(L.activatedAt.slice(0, 10)) : '')}</div></div>

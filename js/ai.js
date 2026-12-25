@@ -272,7 +272,7 @@ async function driveFile(id) {
 
 
 /* ---------- other AI providers (for the Compare screen / paid use) ---------- */
-const CLAUDE_DEFAULT_MODEL = 'claude-haiku-5-5';
+const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-6';   // reads dense bill tables more accurately than Haiku
 const OPENAI_DEFAULT_MODEL = 'gpt-4o';
 const FIELD_SPEC = `Return ONLY a JSON object with this shape (no markdown):
 {"distributor":"seller/distributor name at the top (not the buyer pharmacy)","distributor_gstin":"","invoice_no":"","invoice_date":"DD-MM-YYYY","bill_total":0,
