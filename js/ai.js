@@ -286,19 +286,36 @@ function parseBillJson(t) {
   return JSON.parse(t);
 }
 
+/* Turn an Anthropic API error into a short message a shop owner can act on. */
+function claudeErr(status, msg) {
+  msg = String(msg || status || 'error');
+  if (status === 401 || /invalid x-api-key|authentication/i.test(msg)) return 'Claude key is not valid. Check it in Settings — it should start with sk-ant-.';
+  if (status === 403) return 'This Claude key is not allowed (check the key and that it has access).';
+  if (status === 429) return 'Claude rate limit reached. Wait a minute and try again.';
+  if (status === 529 || /overloaded/i.test(msg)) return 'Claude is busy right now. Wait a moment and try again.';
+  if (/credit|balance|billing|insufficient|too low/i.test(msg)) return 'Your Claude account is out of credit. Add credit at console.anthropic.com (Billing), then try again.';
+  if (status === 404 || /\bmodel\b/i.test(msg)) return 'That Claude model is not available. In Settings type a current model (e.g. ' + CLAUDE_DEFAULT_MODEL + ') and Save.';
+  return 'Claude error: ' + msg;
+}
+
 async function readClaude(blobs) {
   const key = DB.getSetting('claudeKey', ''); if (!key) throw new Error('Add a Claude API key in Settings.');
   const model = DB.getSetting('claudeModel', '') || CLAUDE_DEFAULT_MODEL;
   const content = [];
   for (const b of [].concat(blobs)) { const p = await prepareImage(b); content.push({ type: 'image', source: { type: 'base64', media_type: p.mime, data: p.data } }); }
   content.push({ type: 'text', text: PROMPT + '\n\n' + FIELD_SPEC + '\nReturn JSON only.' });
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model, max_tokens: 4096, messages: [{ role: 'user', content }] }) });
-  if (!res.ok) { let m = res.status + ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error('Claude error: ' + m); }
-  const j = await res.json(); const t = (j.content || []).map(c => c.text || '').join('');
-  if (!t) throw new Error('Claude returned no result.');
-  return normaliseBill(parseBillJson(t));
+  let res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model, max_tokens: 16000, messages: [{ role: 'user', content }] }) });
+  } catch (e) { throw new Error('Could not reach Claude. Check the internet connection and try again.'); }
+  if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error(claudeErr(res.status, m)); }
+  const j = await res.json();
+  const t = (j.content || []).map(c => c.text || '').join('');
+  if (!t) throw new Error(j.stop_reason === 'refusal' ? 'Claude declined to read this image. Try a clearer photo of the bill.' : 'Claude returned no result (the image may be unreadable).');
+  let parsed; try { parsed = parseBillJson(t); } catch (e) { throw new Error('Claude\'s reply was cut off or unreadable. Try again, or use a clearer photo.'); }
+  return normaliseBill(parsed);
 }
 
 async function readOpenAI(blobs) {
@@ -363,4 +380,4 @@ const PROVIDERS = [
   { id: 'openai', name: 'OpenAI GPT', keySetting: 'openaiKey', modelSetting: 'openaiModel', def: OPENAI_DEFAULT_MODEL },
 ];
 
-window.AI = { readBill, readBillWith, readAuto, readProxy, managed, activeProvider, anyAIKey, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };
+window.AI = { readBill, readBillWith, readAuto, readProxy, managed, activeProvider, anyAIKey, normaliseBill, matchItem, matchDistributor, driveList, driveFile, claudeErr, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };

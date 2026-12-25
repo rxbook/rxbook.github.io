@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v73';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v74';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1321,7 +1321,7 @@ PAGES.settings = q => {
     try {
       const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }) });
       if (r.ok) { $('sClaudeMsg').innerHTML = '<span class="pos">✔ Key works. Set the Reader above to Claude (or Automatic).</span>'; }
-      else { let m = r.status + ''; try { m = (await r.json()).error.message; } catch (e) {} $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(m) + '</span>'; }
+      else { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(AI.claudeErr(r.status, m)) + '</span>'; }
     } catch (e) { $('sClaudeMsg').innerHTML = '<span class="neg">✖ ' + esc(e.message) + '</span>'; }
   };
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
