@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v72';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v73';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -1095,6 +1095,22 @@ function h1Report(R, pdf) {
 }
 
 /* ================= SETTINGS ================= */
+/* ---------- Backup reminder (shown at most once a day when a backup is overdue) ---------- */
+function backupReminder() {
+  if (typeof Backup === 'undefined' || !Backup.dueForReminder()) return;
+  Backup.markNagged();
+  const s = Backup.status();
+  const last = s.lastBackupDays === Infinity ? 'never' : (Math.floor(s.lastBackupDays) <= 0 ? 'today' : Math.floor(s.lastBackupDays) + ' days ago');
+  modal(`<h3>⚠️ Please back up your data</h3>
+    <p>Your last backup was <b>${last}</b>. If this phone is lost, broken, reset, or the app is deleted, your bills and stock could be <b>lost forever</b>.</p>
+    <p class="muted small">It takes one tap. Keep the file safe, or turn on Google Drive backup so it saves by itself.</p>
+    <div class="row-flex" style="margin-top:14px;flex-wrap:wrap;gap:8px"><button class="btn" onclick="closeModal()">Later</button><span class="grow"></span>
+      ${s.driveOn ? '' : '<button class="btn" id="brDrive">☁ Set up Drive backup</button>'}
+      <button class="btn pri" id="brNow">💾 Back up now</button></div>`);
+  $('brNow').onclick = async () => { try { await Backup.localDownload(); toast('Backup saved to your phone ✓', 3500); } catch (e) { toast('Backup failed: ' + (e.message || ''), 5000); } closeModal(); };
+  if ($('brDrive')) $('brDrive').onclick = () => { closeModal(); go('settings', { s: 'backup' }); };
+}
+
 /* ---------- Opening stock import (simple Excel/CSV from any software) ---------- */
 function openingStockFlow() {
   if (!License.guardWrite()) return;
@@ -1230,6 +1246,17 @@ PAGES.settings = q => {
       <div class="row-flex" style="margin-top:10px"><span id="sStorage" class="small muted">Checking storage…</span><span class="grow"></span><button class="btn" id="sClearImg">Clear bill photos</button></div>
       <p class="small muted" style="margin-top:6px">Turning this off keeps only the bill <b>data</b> (medicines, prices, batches) and uses almost no space. Clearing photos never deletes any bill data.</p>
     </div></div>
+  <div class="card" id="sec-backup"><h2>💾 Backup safety</h2>
+    <p class="small muted" id="bkStatus" style="margin-top:0">Checking…</p>
+    <div class="row-flex" style="flex-wrap:wrap;gap:8px">
+      <button class="btn pri" id="bkNow">💾 Back up to phone</button>
+      <button class="btn" id="bkDriveMain">☁ Google Drive backup</button>
+      <button class="btn" id="bkDriveRestore">⬇ Restore from Drive</button>
+    </div>
+    <div class="row-flex" style="margin-top:8px"><button class="btn sm" id="bkDriveOff" style="display:none">Turn off Drive backup</button></div>
+    <p class="small muted" id="bkDriveMsg" style="margin-top:8px"></p>
+    <p class="small muted">Google Drive backup uses the same Google Client ID as the Drive bills folder (below). The backup stays in <b>your own Drive</b> and updates by itself whenever the phone is online — so even a lost or reset phone can be recovered.</p>
+  </div>
   <div class="card"><h2>📥 Opening stock</h2>
     <p class="small muted" style="margin-top:0">Bring a shop's <b>current stock</b> in from a simple Excel/CSV file — works with <b>any other software</b> (export the stock list), or just type it into the template. Added as <b>opening stock</b> with the right GST for selling; it is <b>not</b> counted as a GST purchase (no wrong ITC).</p>
     <div class="row-flex"><button class="btn pri" id="sOpenStock">📥 Opening stock import</button><span id="sOpenInfo" class="small muted"></span></div>
@@ -1245,6 +1272,37 @@ PAGES.settings = q => {
     const os = Importer.openingSummary();
     if ($('sOpenInfo')) $('sOpenInfo').innerHTML = os.n ? 'Now: <b>' + os.n + '</b> opening line(s) · ' + money(os.value) : '';
     $('sOpenStock').onclick = () => openingStockFlow();
+  }
+  if ($('bkNow') && typeof Backup !== 'undefined') {
+    const dtxt = d => d === Infinity ? 'never' : (Math.floor(d) <= 0 ? 'today' : Math.floor(d) + ' day(s) ago');
+    const refreshBk = () => {
+      const s = Backup.status();
+      $('bkStatus').innerHTML = 'Last backup: <b>' + dtxt(s.lastBackupDays) + '</b>. Google Drive backup is ' +
+        (s.driveOn ? '<b class="pos">ON</b> (last ' + dtxt(s.lastDriveDays) + ')' : '<b>off</b>') + '.';
+      $('bkDriveMain').textContent = s.driveOn ? '☁ Back up to Drive now' : '☁ Turn on Google Drive backup';
+      $('bkDriveOff').style.display = s.driveOn ? '' : 'none';
+      $('bkDriveRestore').style.display = s.hasClientId ? '' : 'none';
+    };
+    refreshBk();
+    $('bkNow').onclick = async () => { try { await Backup.localDownload(); toast('Backup saved to your phone ✓'); } catch (e) { toast('Backup failed', 4000); } refreshBk(); };
+    $('bkDriveMain').onclick = async () => {
+      const s = Backup.status();
+      if (!s.hasClientId) { if (await ask('Google Client ID needed', 'Google Drive backup needs your Google Client ID — the same one as the Drive bills folder. Set it up now?', 'Open Drive settings')) go('settings', { s: 'drive' }); return; }
+      if (s.driveOn) { $('bkDriveMsg').textContent = 'Backing up to Google Drive…'; try { await Backup.driveUpload(true); toast('Backed up to Google Drive ✓'); $('bkDriveMsg').textContent = ''; } catch (e) { toast(e.message || 'Drive backup failed', 6000); $('bkDriveMsg').textContent = ''; } refreshBk(); return; }
+      $('bkDriveMsg').textContent = 'Connecting to Google Drive…';
+      try { await Backup.connect(); toast('Google Drive backup turned on ✓', 4000); } catch (e) { toast(e.message || 'Could not connect', 6000); }
+      $('bkDriveMsg').textContent = ''; refreshBk();
+    };
+    $('bkDriveOff').onclick = async () => { if (await ask('Turn off Drive backup', 'Stop backing up to Google Drive? Your existing Drive backup is kept, but it will not update any more.', 'Turn off')) { await Backup.turnOff(); toast('Drive backup turned off'); refreshBk(); } };
+    $('bkDriveRestore').onclick = async () => {
+      try {
+        $('bkDriveMsg').textContent = 'Fetching backup from Google Drive…';
+        const obj = await Backup.driveFetchBackup();
+        $('bkDriveMsg').textContent = '';
+        if (!await ask('Restore from Drive', 'Replace ALL data on this device with the Google Drive backup from ' + String(obj.at || '?').slice(0, 10) + '?', 'Restore', true)) return;
+        await DB.importBackup(obj); await Backup.markLocal(); toast('Restored from Google Drive ✓'); render();
+      } catch (e) { $('bkDriveMsg').textContent = ''; toast(e.message || 'Restore failed', 6000); }
+    };
   }
   $('sRenew').onclick = () => (onTrial && License.plansDialog) ? License.plansDialog() : License.renewDialog();
   if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
@@ -1311,7 +1369,7 @@ PAGES.settings = q => {
     showStorage();
     $('sClearImg').onclick = async () => { const im = await DB.imagesInfo(); if (!im.count) return toast('No bill photos stored'); if (await ask('Clear bill photos', 'Delete ' + im.count + ' stored bill photo(s) (' + (im.bytes / 1048576).toFixed(1) + ' MB)?\nAll bill DATA stays. Only the original pictures are removed.', 'Clear photos', true)) { await DB.clearImages(); toast('Bill photos cleared'); showStorage(); } };
   }
-  if (q.get('s') === 'drive') setTimeout(() => $('sec-drive').scrollIntoView({ behavior: 'smooth' }), 50);
+  if (q.get('s')) setTimeout(() => { const el = $('sec-' + q.get('s')); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 50);
   if ($('sKeySave')) $('sKeySave').onclick = async () => { await DB.setSetting('geminiKey', $('sKey').value.trim()); await DB.setSetting('geminiModel', $('sModel').value.trim()); toast('Saved'); };
   if ($('sKeyTest')) $('sKeyTest').onclick = async () => {
     await DB.setSetting('geminiKey', $('sKey').value.trim()); await DB.setSetting('geminiModel', $('sModel').value.trim());
@@ -1355,7 +1413,7 @@ PAGES.settings = q => {
     $('csvStock').onclick = () => { try { download('RxBook-stock-' + DB.todayISO() + '.csv', new Blob([Importer.stockCsv()], { type: 'text/csv' })); closeModal(); toast('Stock sheet downloaded'); } catch (e) { toast(e.message, 5000); } };
     $('csvSales').onclick = () => { try { download('RxBook-sales-' + DB.todayISO() + '.csv', new Blob([Importer.salesCsv()], { type: 'text/csv' })); closeModal(); toast('Sales sheet downloaded'); } catch (e) { toast(e.message, 5000); } };
   };
-  $('sBak').onclick = async () => download('rxbook-backup-' + DB.todayISO() + '.json', new Blob([JSON.stringify(await DB.exportBackup())], { type: 'application/json' }));
+  $('sBak').onclick = async () => { if (typeof Backup !== 'undefined') { await Backup.localDownload(); toast('Backup downloaded ✓'); } else { download('rxbook-backup-' + DB.todayISO() + '.json', new Blob([JSON.stringify(await DB.exportBackup())], { type: 'application/json' })); } };
   $('sRes').onclick = async () => {
     if (!License.guardWrite()) return;
     const [f] = await pickFile('.json,application/json'); if (!f) return;
@@ -1459,6 +1517,7 @@ function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.do
     if (typeof License !== 'undefined') await License.licenseStart();
     render();
     if (typeof Sync !== 'undefined') { Sync.onStatus(updateSyncDot); if (Sync.enabled()) Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); }); }
+    if (typeof Backup !== 'undefined') { Backup.autoMaybe(); if (Backup.dueForReminder() && !Backup.naggedToday()) setTimeout(backupReminder, 1800); }
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       // when a new version takes control, reload once so the fresh app shows (not on first install)
       if (navigator.serviceWorker.controller) {
