@@ -352,11 +352,71 @@ const PRINT_CSS = `@page{size:A4;margin:10mm}body{font:11px Arial,sans-serif;col
 .it{border-left:0;border-right:0}.it th:first-child,.it td:first-child{border-left:0}.it th:last-child,.it td:last-child{border-right:0}
 .ft{display:flex;border-top:1px solid #000}.terms{flex:1;padding:6px 8px;line-height:1.6;position:relative}.for{position:absolute;right:12px;bottom:6px}.sum{border-collapse:collapse;min-width:190px}.sum td{padding:2px 8px;text-align:right}.sum td:first-child{width:90px}
 .words{display:flex;justify-content:space-between;border-top:1px solid #000;padding:6px 8px}`;
+/* ---- Thermal receipt (58mm / 80mm) ---- */
+const THERMAL_CSS = w => `@page{size:${w}mm auto;margin:2mm}*{margin:0;padding:0;box-sizing:border-box}
+body{width:${w - 4}mm;font:${w <= 58 ? '10.5px' : '12px'}/1.4 'Courier New',monospace;color:#000}
+.c{text-align:center}.sm{font-size:${w <= 58 ? '9.5px' : '11px'}}.big{font-size:${w <= 58 ? '13px' : '15px'};font-weight:bold;line-height:1.25}
+.row{display:flex;justify-content:space-between;gap:6px}.row span:last-child{white-space:nowrap}
+hr{border:0;border-top:1px dashed #000;margin:3px 0}.it{margin:2px 0}.nm{font-weight:bold;word-break:break-word}`;
+function thermalHTML(inv, w) {
+  const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
+  const ls = DB.D.saleItems.filter(x => invKey(x.invoiceNo) === invKey(inv));
+  const S = k => esc(DB.getSetting(k, '') || '');
+  let tTotal = 0, tNet = 0, tGst = 0;
+  const items = ls.map((x, i) => {
+    let st = N(x.strip); const pk = N(x.pack), lo = N(x.loose), fr = N(x.freePcs);
+    if (!pk && !st && !lo) st = N(x.qtyPacks);
+    const gross = DB.r2x((pk > 0 ? st + lo / pk : st) * N(x.mrp));
+    tTotal += gross; tNet += N(x.net); tGst += gstIn(x.net, x.gst);
+    const qd = [st ? st : '', lo ? '+' + lo + 'pc' : '', fr ? '+' + fr + 'F' : ''].filter(Boolean).join(' ') || '1';
+    return `<div class="it"><div class="nm">${i + 1}. ${esc(x.item)}</div><div class="row"><span>${qd} x ${N(x.mrp).toFixed(2)}${N(x.disc) ? ' -' + N(x.disc) + '%' : ''}</span><span>${gross.toFixed(2)}</span></div></div>`;
+  }).join('');
+  const d = h.date || (ls[0] || {}).date || '', dt = d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '';
+  const terms = (DB.getSetting('terms', DEFAULT_TERMS) || '').split('\n').filter(Boolean);
+  const shop = S('shopName') || 'Pharmacy', disc = DB.r2x(tTotal - tNet);
+  return `<div class="c big">${shop}</div>
+    ${S('shopAddress') ? `<div class="c sm">${S('shopAddress')}</div>` : ''}
+    ${S('shopPhone') ? `<div class="c sm">Ph: ${S('shopPhone')}</div>` : ''}
+    ${S('shopGstin') ? `<div class="c sm">GSTIN: ${S('shopGstin')}</div>` : ''}
+    ${S('shopLic1') ? `<div class="c sm">DL: ${S('shopLic1')}${S('shopLic2') ? ', ' + S('shopLic2') : ''}</div>` : ''}
+    <hr><div class="row sm"><span>Bill: ${esc(inv)}</span><span>${dt}</span></div>
+    <div class="sm">Patient: ${esc(h.patient || (ls[0] || {}).patient || '-')}</div>
+    ${h.doctor ? `<div class="sm">Dr: ${esc(h.doctor)}</div>` : ''}
+    <hr>${items}<hr>
+    <div class="row"><span>TOTAL</span><span>${DB.r2x(tTotal).toFixed(2)}</span></div>
+    ${disc ? `<div class="row"><span>DISCOUNT</span><span>-${disc.toFixed(2)}</span></div>` : ''}
+    <div class="row"><span>GST (incl)</span><span>${DB.r2x(tGst).toFixed(2)}</span></div>
+    <div class="row big"><span>NET</span><span>Rs. ${DB.r2x(tNet).toFixed(2)}</span></div>
+    <hr><div class="sm">${esc(rupeesInWords(DB.r2x(tNet)))}</div>
+    ${terms.length ? `<hr><div class="sm">${terms.map(t => esc(t)).join('<br>')}</div>` : ''}
+    <hr><div class="c sm">Thank you! Visit again</div>`;
+}
+/* reliable print on phones: render into a hidden iframe and print that (no pop-up needed) */
+function doPrint(title, css, body) {
+  const old = document.getElementById('printFrame'); if (old) old.remove();
+  const f = document.createElement('iframe'); f.id = 'printFrame'; f._done = false;
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  const run = () => { if (f._done) return; f._done = true; try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Could not open the print screen'); } setTimeout(() => { try { f.remove(); } catch (e) {} }, 2000); };
+  f.onload = () => setTimeout(run, 350);
+  document.body.appendChild(f);
+  const d = f.contentWindow.document;
+  d.open(); d.write('<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>'); d.close();
+  setTimeout(run, 900);   // fallback if onload does not fire for a written document
+}
+function printInvoiceFormat(inv, pf) {
+  if (pf === '58' || pf === '80') doPrint(inv, THERMAL_CSS(pf === '58' ? 58 : 80), thermalHTML(inv, pf === '58' ? 58 : 80));
+  else doPrint(inv, PRINT_CSS, invoiceHTML(inv));
+}
 function printInvoice(inv) {
-  const w = window.open('', '_blank');
-  if (!w) { toast('Allow pop-ups to print the invoice'); return; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(inv)}</title><style>${PRINT_CSS}</style></head><body>${invoiceHTML(inv)}<script>setTimeout(()=>print(),300)<\/script></body></html>`);
-  w.document.close();
+  modal(`<h3>🖨 Print bill — ${esc(inv)} <button class="btn sm x" onclick="closeModal()">✕</button></h3>
+    <p class="muted small" style="margin-top:0">Choose the paper. <b>A4</b> prints on a normal printer (or save as PDF). <b>Thermal</b> is for a 2-inch (58mm) or 3-inch (80mm) receipt printer.</p>
+    <div class="row-flex" style="flex-direction:column;gap:10px;align-items:stretch">
+      <button class="btn pri" data-pf="a4">🖨 A4 full invoice</button>
+      <button class="btn" data-pf="80">🧾 Thermal 80mm (3 inch)</button>
+      <button class="btn" data-pf="58">🧾 Thermal 58mm (2 inch)</button>
+    </div>
+    <p class="muted small" style="margin-top:10px">For a Bluetooth thermal printer, install its print-service app once — it then appears on the print screen.</p>`);
+  document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { const pf = b.dataset.pf; DB.setSetting('printFormat', pf); closeModal(); printInvoiceFormat(inv, pf); });
 }
 function viewInvoice(inv) {
   const h = DB.D.sales.find(s => invKey(s.invoiceNo) === invKey(inv)) || {};
