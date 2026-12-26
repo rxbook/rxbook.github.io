@@ -117,10 +117,10 @@
   }
 
   PAGES.credit = q => {
-    q = q || {};
-    const side = q.t === 'dist' ? 'dist' : 'cust', isCust = side === 'cust';
+    const get = k => q ? (typeof q.get === 'function' ? q.get(k) : q[k]) : null;   // router sends URLSearchParams; internal calls send a plain object
+    const side = get('t') === 'dist' ? 'dist' : 'cust', isCust = side === 'cust';
     setTop('Credit Book', `<button class="btn pri" id="ckNew">＋ <span class="lbl">New entry</span></button>`);
-    const search = (q.s || '').trim();
+    const search = (get('s') || '').trim();
     const list = groups(side);
     const owe = list.filter(p => p.due > 0.5);
     const show = (search ? list.filter(p => DB.normKey(p.name).includes(DB.normKey(search))) : list.filter(p => Math.abs(p.due) > 0.5)).sort((a, b) => b.due - a.due);
