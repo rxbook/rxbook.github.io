@@ -8,6 +8,11 @@
 (function () {
   const PREFIX = 'RxBook-backup';                 // every backup file name starts with this
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  // Baked-in default Google Client ID: once a real ID (ending .apps.googleusercontent.com)
+  // is placed here, Drive backup works on EVERY device with no per-device setup. Leave ''
+  // to fall back to the Client ID the owner types in Settings → Google Drive.
+  const DEFAULT_CLIENT_ID = '';
+  const clientId = () => DB.getSetting('driveClientId', '') || DEFAULT_CLIENT_ID;
   let _tok = '', _tokExp = 0, _gis = null;
 
   const now = () => new Date().toISOString();
@@ -51,7 +56,7 @@
   async function token(interactive) {
     if (_tok && Date.now() < _tokExp) return _tok;
     await loadGis();
-    const cid = DB.getSetting('driveClientId', '');
+    const cid = clientId();
     if (!cid) throw new Error('First add your Google Client ID in Settings → Google Drive, then connect Drive backup.');
     return new Promise((res, rej) => {
       const tc = google.accounts.oauth2.initTokenClient({
@@ -133,7 +138,7 @@
       lastBackupDays: daysSince(DB.getSetting('lastBackupAt', '')),
       driveOn: DB.getSetting('driveBackupOn', false) === true,
       lastDriveDays: daysSince(DB.getSetting('lastDriveBackupAt', '')),
-      hasClientId: !!DB.getSetting('driveClientId', ''),
+      hasClientId: !!clientId(),
     };
   }
   /* reminder is due when there is data and no backup for over 7 days
