@@ -2,8 +2,8 @@
    App files: ALWAYS revalidated against the network when online (so updates show at once,
    even behind GitHub Pages / browser HTTP caching); saved copy is used only when offline.
    Google/Gemini requests are never cached. */
-const VERSION = 'pb-v81';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/qrcode.js', 'js/db.js', 'js/h1.js', 'js/license.js', 'js/import.js', 'js/ai.js', 'js/backup.js', 'js/app.js', 'js/sales.js', 'js/credit.js', 'js/profit.js', 'js/sync.js', 'js/scanner.js', 'js/barcode.js', 'js/compare.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'pb-v82';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/qrcode.js', 'js/db.js', 'js/h1.js', 'js/license.js', 'js/import.js', 'js/ai.js', 'js/backup.js', 'js/app.js', 'js/sales.js', 'js/credit.js', 'js/profit.js', 'js/reports.js', 'js/sync.js', 'js/scanner.js', 'js/barcode.js', 'js/compare.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 // Cache fresh copies on install (bypass the HTTP cache so a new version never installs stale files).
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => Promise.all(SHELL.map(u =>
