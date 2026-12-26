@@ -12,11 +12,11 @@
   function lastDistributor() {
     const byItem = new Map(), byBatch = new Map(), iD = new Map(), bD = new Map();
     for (const l of DB.D.purchases) {
-      if (!l.item || !l.distributor) continue;
+      if (!l.item) continue;
       const it = DB.normKey(l.item), d = l.billDate || '';
-      if (d >= (iD.get(it) || '')) { iD.set(it, d); byItem.set(it, l.distributor); }
+      if (l.distributor && d >= (iD.get(it) || '')) { iD.set(it, d); byItem.set(it, l.distributor); }
       const bk = it + '|' + DB.batchKey(l.batch);
-      if (d >= (bD.get(bk) || '')) { bD.set(bk, d); byBatch.set(bk, l.distributor); }
+      if (d >= (bD.get(bk) || '')) { bD.set(bk, d); byBatch.set(bk, { dist: l.distributor || '', inv: l.invoiceNo || '', date: l.billDate || '' }); }
     }
     return { byItem, byBatch };
   }
@@ -73,17 +73,17 @@
   function expReturnData(months) {
     const d = new Date(), ym = d.getFullYear() * 100 + d.getMonth() + 1, limit = addM(ym, months);
     const dist = lastDistributor().byBatch;
-    const rows = DB.stock().rows.filter(r => r.rem > 0 && r.exp > 0 && r.exp <= limit).map(r => ({
-      name: r.name, batch: r.batch, exp: r.exp, rem: DB.r2x(r.rem), value: DB.r2x(r.value), expired: r.exp < ym,
-      dist: dist.get(r.name + '|' + DB.batchKey(r.batch)) || '',
-    })).sort((a, b) => a.exp - b.exp || a.name.localeCompare(b.name));
+    const rows = DB.stock().rows.filter(r => r.rem > 0 && r.exp > 0 && r.exp <= limit).map(r => {
+      const bi = dist.get(r.name + '|' + DB.batchKey(r.batch)) || {};
+      return { name: r.name, batch: r.batch, exp: r.exp, rem: DB.r2x(r.rem), value: DB.r2x(r.value), expired: r.exp < ym, dist: bi.dist || '', inv: bi.inv || '', billDate: bi.date || '' };
+    }).sort((a, b) => a.exp - b.exp || a.name.localeCompare(b.name));
     return { rows, ym };
   }
   function returnText(rows) {
     const shop = DB.getSetting('shopName', '') || 'My Pharmacy', byD = new Map();
     rows.forEach(r => { const d = r.dist || '(distributor?)'; if (!byD.has(d)) byD.set(d, []); byD.get(d).push(r); });
     let t = shop + ' — Expiry return / claim (' + DB.showDate(DB.todayISO()) + ')\n';
-    byD.forEach((list, d) => { t += '\n*' + d + '*\n'; list.forEach((r, i) => t += (i + 1) + '. ' + r.name + ' (B:' + r.batch + ', Exp ' + DB.expShow(r.exp) + ') — ' + qty0(r.rem) + ' pack(s)\n'); });
+    byD.forEach((list, d) => { t += '\n*' + d + '*\n'; list.forEach((r, i) => t += (i + 1) + '. ' + r.name + ' (B:' + r.batch + ', Inv ' + (r.inv || '-') + (r.billDate ? ' dt ' + DB.showDate(r.billDate) : '') + ', Exp ' + DB.expShow(r.exp) + ') — ' + qty0(r.rem) + ' pack(s)\n'); });
     return t;
   }
   PAGES.expreturn = q => {
@@ -103,10 +103,10 @@
       </div></div>
       <div class="note ${rows.length ? 'warn' : 'ok'}">${rows.length ? '⏳ ' + rows.length + ' batch(es) in stock expiring within ' + months + ' months · value <b>' + money(totVal) + '</b>' + (expiredN ? ' · ' + expiredN + ' already expired' : '') + '. Return these to the distributor to claim credit.' : '✅ Nothing expiring within ' + months + ' months.'}</div>
       ${rows.length ? `<div class="row-flex" style="gap:8px;margin-bottom:10px"><button class="btn pri" id="erWa">💬 Send return list (WhatsApp)</button><button class="btn" id="erCopy">📋 Copy list</button></div>
-      <div class="card"><div class="tw"><table class="t"><thead><tr><th class="l">Medicine</th><th>Batch</th><th class="n">In stock</th><th class="n">Value</th><th>Expiry</th><th class="l">Distributor</th></tr></thead>
-      <tbody>${rows.map(r => `<tr><td class="l">${esc(r.name)}</td><td>${esc(r.batch)}</td><td class="n">${qty0(r.rem)}</td><td class="n">${money(r.value)}</td>
+      <div class="card"><div class="tw"><table class="t"><thead><tr><th class="l">Medicine</th><th>Batch</th><th>Invoice no</th><th>Invoice date</th><th class="n">In stock</th><th class="n">Value</th><th>Expiry</th><th class="l">Distributor</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td class="l">${esc(r.name)}</td><td>${esc(r.batch)}</td><td>${esc(r.inv || '—')}</td><td>${r.billDate ? DB.showDate(r.billDate) : '—'}</td><td class="n">${qty0(r.rem)}</td><td class="n">${money(r.value)}</td>
         <td><span class="pill ${r.expired ? 'bad' : 'warn'}">${DB.expShow(r.exp)}</span></td><td class="l">${esc(r.dist || '—')}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td class="l"><b>TOTAL</b></td><td></td><td></td><td class="n"><b>${money(totVal)}</b></td><td></td><td></td></tr></tfoot></table></div></div>` : ''}`;
+      <tfoot><tr><td class="l"><b>TOTAL</b></td><td></td><td></td><td></td><td></td><td class="n"><b>${money(totVal)}</b></td><td></td><td></td></tr></tfoot></table></div></div>` : ''}`;
     $('erDist').onchange = e => go('expreturn', Object.assign({ m: months }, e.target.value ? { d: e.target.value } : {}));
     if ($('erWa')) $('erWa').onclick = () => waText(returnText(rows));
     if ($('erCopy')) $('erCopy').onclick = () => copyText(returnText(rows), $('erCopy'));
