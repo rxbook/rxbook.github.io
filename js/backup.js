@@ -11,7 +11,7 @@
   // Baked-in default Google Client ID: once a real ID (ending .apps.googleusercontent.com)
   // is placed here, Drive backup works on EVERY device with no per-device setup. Leave ''
   // to fall back to the Client ID the owner types in Settings → Google Drive.
-  const DEFAULT_CLIENT_ID = '';
+  const DEFAULT_CLIENT_ID = '235085984977-r3iphnt5plh6jmia780svafgbfn3s74v.apps.googleusercontent.com';
   const clientId = () => DB.getSetting('driveClientId', '') || DEFAULT_CLIENT_ID;
   let _tok = '', _tokExp = 0, _gis = null;
 
