@@ -6,22 +6,34 @@
    whenever the phone happens to be online. */
 'use strict';
 (function () {
-  const BACKUP_NAME = 'RxBook-backup.json';
+  const PREFIX = 'RxBook-backup';                 // every backup file name starts with this
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
   let _tok = '', _tokExp = 0, _gis = null;
 
   const now = () => new Date().toISOString();
+  const year = () => new Date().getFullYear();
+  const nameFor = y => PREFIX + '-' + y + '.json';    // one file per calendar year, e.g. RxBook-backup-2026.json
   const daysSince = iso => { if (!iso) return Infinity; const d = (Date.now() - Date.parse(iso)) / 86400000; return isFinite(d) ? d : Infinity; };
   const hasData = () => !!(DB.D.purchases.length || DB.D.sales.length || DB.D.saleItems.length || DB.D.parties.length);
 
   function markLocal() { return DB.setSetting('lastBackupAt', now()); }
   function markDrive() { DB.setSetting('lastBackupAt', now()); return DB.setSetting('lastDriveBackupAt', now()); }
 
+  /* A full snapshot of ALL data, with bills ordered by date (so the file reads cleanly). */
+  async function backupData() {
+    const obj = await DB.exportBackup();
+    const by = (f) => (a, b) => String(a[f] || '').localeCompare(String(b[f] || ''));
+    if (Array.isArray(obj.sales)) obj.sales.sort(by('date'));
+    if (Array.isArray(obj.saleItems)) obj.saleItems.sort(by('date'));
+    if (Array.isArray(obj.purchases)) obj.purchases.sort(by('billDate'));
+    return obj;
+  }
+
   /* ---- local file backup (also updates the reminder clock) ---- */
   async function localDownload() {
-    const blob = new Blob([JSON.stringify(await DB.exportBackup())], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(await backupData())], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'rxbook-backup-' + DB.todayISO() + '.json'; a.click();
+    a.href = URL.createObjectURL(blob); a.download = nameFor(year()); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     await markLocal();
   }
@@ -49,37 +61,55 @@
       tc.requestAccessToken(interactive ? {} : { prompt: 'none' });
     });
   }
+  function multipartBody(meta, data) {
+    const boundary = 'rxbk' + Date.now();
+    const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta)
+      + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + data + '\r\n--' + boundary + '--';
+    return { body, ct: 'multipart/related; boundary=' + boundary };
+  }
   async function driveUpload(interactive) {
     const t = await token(interactive);
-    const data = JSON.stringify(await DB.exportBackup());
-    let fileId = DB.getSetting('driveBackupFileId', '');
-    if (fileId) {
+    const data = JSON.stringify(await backupData());
+    const y = year(), key = 'driveFileId_' + y;
+    let fileId = DB.getSetting(key, '');
+
+    // One-time: adopt the old single "RxBook-backup.json" as this year's file (rename it) so there's no duplicate.
+    if (!fileId) {
+      const legacy = DB.getSetting('driveBackupFileId', '');
+      if (legacy && DB.getSetting('driveLegacyAdopted', '') !== 'y') {
+        const mp = multipartBody({ name: nameFor(y) }, data);
+        const r0 = await fetch('https://www.googleapis.com/upload/drive/v3/files/' + legacy + '?uploadType=multipart&fields=id',
+          { method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': mp.ct }, body: mp.body });
+        await DB.setSetting('driveLegacyAdopted', 'y');
+        if (r0.ok) { await DB.setSetting(key, legacy); await markDrive(); return; }
+        // legacy file gone — fall through and create this year's file fresh
+      }
+    }
+
+    if (fileId) {   // update this year's existing file (content only)
       const r = await fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media',
         { method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: data });
       if (r.ok) { await markDrive(); return; }
       if (r.status !== 404) throw new Error('Drive upload failed (' + r.status + ')');
-      fileId = '';   // file was deleted in Drive — make a new one
+      await DB.setSetting(key, '');   // file was deleted in Drive — make a new one
     }
-    const boundary = 'rxbk' + Date.now();
-    const meta = { name: BACKUP_NAME, mimeType: 'application/json' };
-    const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta)
-      + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + data + '\r\n--' + boundary + '--';
+
+    // create this year's file
+    const mp = multipartBody({ name: nameFor(y), mimeType: 'application/json' }, data);
     const r2 = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
-      { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'multipart/related; boundary=' + boundary }, body });
+      { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': mp.ct }, body: mp.body });
     if (!r2.ok) throw new Error('Drive upload failed (' + r2.status + ')');
-    const j = await r2.json(); await DB.setSetting('driveBackupFileId', j.id); await markDrive();
+    const j = await r2.json(); await DB.setSetting(key, j.id); await markDrive();
   }
+  /* Restore = the FRESHEST backup in this Google account (whatever year), so one click
+     brings back everything up to the last backup — exactly what you need after losing a phone. */
   async function driveFetchBackup() {
     const t = await token(true);
-    let fileId = DB.getSetting('driveBackupFileId', '');
-    if (!fileId) {
-      const q = encodeURIComponent("name='" + BACKUP_NAME + "' and trashed=false");
-      const r = await fetch('https://www.googleapis.com/drive/v3/files?orderBy=modifiedTime desc&fields=files(id)&q=' + q, { headers: { Authorization: 'Bearer ' + t } });
-      if (!r.ok) throw new Error('Drive search failed (' + r.status + ')');
-      const j = await r.json(); if (!j.files || !j.files.length) throw new Error('No RxBook backup was found in this Google account.');
-      fileId = j.files[0].id; await DB.setSetting('driveBackupFileId', fileId);
-    }
-    const r2 = await fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media', { headers: { Authorization: 'Bearer ' + t } });
+    const q = encodeURIComponent("name contains '" + PREFIX + "' and trashed=false");
+    const r = await fetch('https://www.googleapis.com/drive/v3/files?orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)&q=' + q, { headers: { Authorization: 'Bearer ' + t } });
+    if (!r.ok) throw new Error('Drive search failed (' + r.status + ')');
+    const j = await r.json(); if (!j.files || !j.files.length) throw new Error('No RxBook backup was found in this Google account.');
+    const r2 = await fetch('https://www.googleapis.com/drive/v3/files/' + j.files[0].id + '?alt=media', { headers: { Authorization: 'Bearer ' + t } });
     if (!r2.ok) throw new Error('Could not download the backup (' + r2.status + ')');
     return r2.json();
   }
