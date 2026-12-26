@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v84';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v85';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -94,6 +94,7 @@ function closeSide() { $('side').classList.remove('on'); $('scrim').classList.re
 $('menuBtn').onclick = () => { $('side').classList.add('on'); $('scrim').classList.add('on'); };
 $('scrim').onclick = closeSide;
 $('fab').onclick = () => scanBillNow();
+$('themeBtn').onclick = () => cycleTheme();
 
 /* table helper with "Show more" so 20,000 rows stay fast */
 function table(id, cols, rows, opt) {
@@ -1537,7 +1538,9 @@ function showUpdateBar() {
   };
   $('updLater').onclick = () => el.classList.remove('on');
 }
-function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; updateThemeBtn(); }
+function updateThemeBtn() { const b = $('themeBtn'); if (!b) return; const t = DB.getSetting('theme', ''); const icon = t === 'dark' ? '☀️' : t === 'light' ? '🌙' : '🌗'; const tip = t === 'dark' ? 'Night mode — tap for day' : t === 'light' ? 'Day mode — tap for night' : 'Auto (follows device) — tap to change'; b.textContent = icon; b.title = tip; b.setAttribute('aria-label', tip); }
+async function cycleTheme() { const order = ['', 'light', 'dark']; const cur = DB.getSetting('theme', ''); const next = order[(order.indexOf(cur) + 1) % order.length]; await DB.setSetting('theme', next); applyTheme(); const s = $('sTheme'); if (s) s.value = next; toast(next === 'dark' ? '🌙 Night mode' : next === 'light' ? '☀️ Day mode' : '🌗 Auto theme'); }
 
 /* ================= start ================= */
 (async () => {
