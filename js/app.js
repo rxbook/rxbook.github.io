@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v75';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v76';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -57,6 +57,7 @@ const NAV = [
   ['grp', 'Overview'], ['dashboard', 'Dashboard', '◧'],
   ['grp', 'Bills'], ['scan', 'Scan bills', '📷'], ['bill', 'Purchase Entry', '✎'], ['ledger', 'Distributor ledger', '▤'], ['purchases', 'Purchase Details', '📑'], ['parties', 'Party Details', '🏢'],
   ['grp', 'Sales'], ['sale', 'Sales Invoice', '🧮'], ['sales', 'Sales', '🧾'], ['saleitems', 'Sale Items', '☰'], ['h1report', 'H1 Register', '💊'],
+  ['grp', 'Credit'], ['credit', 'Credit Book', '📒'],
   ['grp', 'GST filing'], ['gst', 'GSTR-1', '%'], ['gstr3b', 'GSTR-3B', '∑'], ['itc', 'ITC / 2B match', '🔗'],
   ['grp', 'Stock'], ['stock', 'Stocks', '📦'], ['medicine', 'Medicine Search', '🔍'], ['expiry', 'Expiry Search', '⏳'],
   ['grp', 'Setup'], ['compare', 'Compare AI', '🆚'], ['settings', 'Settings & data', '⚙'],
@@ -156,6 +157,7 @@ PAGES.dashboard = () => {
   const topMeds = Object.values(medBy).sort((a, b) => b.net - a.net).slice(0, 6), medMax = topMeds.length ? topMeds[0].net : 1;
   $('page').innerHTML = `
     ${ready ? `<div class="note ok">📥 ${ready} bill${ready > 1 ? 's are' : ' is'} read and waiting for your check. <a href="#/scan">Review now</a></div>` : ''}
+    ${(() => { const c = (window.Credit && Credit.custDueSummary) ? Credit.custDueSummary() : null; return c && c.total > 0.5 ? `<div class="note ${c.overdue ? 'warn' : ''}">📒 ${money(c.total)} due from ${c.count} customer${c.count > 1 ? 's' : ''}${c.overdue ? ` · <b>${c.overdue} overdue</b>` : ''}. <a href="#/credit?t=cust">Open Credit Book</a></div>` : ''; })()}
     <div class="kpis">
       <div class="kpi"><span>Stock value</span><b>${money(val)}</b><small>${inStock.length.toLocaleString('en-IN')} batches in stock</small></div>
       <div class="kpi"><span>Sales today</span><b>${money(salesT.reduce((a, x) => a + N(x.total), 0))}</b><small>${salesT.length} invoice(s) · month ${money(salesM.reduce((a, x) => a + N(x.total), 0))}</small></div>

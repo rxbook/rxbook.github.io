@@ -2,7 +2,7 @@
    Calculations follow the rules of the original Excel macros (PHARMACY_BILL.xlsm). */
 'use strict';
 
-const DB_NAME = 'pharmacy-bill', DB_VER = 2;
+const DB_NAME = 'pharmacy-bill', DB_VER = 3;
 const STORES = {
   parties: { keyPath: 'name' },            // distributors (Party Details)
   purchases: { keyPath: 'id', autoIncrement: true }, // every bill line (the distributor sheets)
@@ -10,6 +10,7 @@ const STORES = {
   saleItems: { keyPath: 'id', autoIncrement: true },
   adjust: { keyPath: 'id', autoIncrement: true },     // StockAdjust
   adjustUndone: { keyPath: 'id', autoIncrement: true },
+  khata: { keyPath: 'id', autoIncrement: true },      // Credit Book: customer & distributor due entries (take/pay)
   inbox: { keyPath: 'fileId' },             // bill images found in Drive / uploaded
   settings: { keyPath: 'k' },
   images: { keyPath: 'id' },               // bill photos / PDFs (not loaded into memory)
@@ -51,7 +52,7 @@ function tx(stores, mode, fn) {
 const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 /* In-memory copy of all data (fast search over 20k+ lines) */
-const D = { parties: [], purchases: [], sales: [], saleItems: [], adjust: [], adjustUndone: [], inbox: [], settings: {} };
+const D = { parties: [], purchases: [], sales: [], saleItems: [], adjust: [], adjustUndone: [], khata: [], inbox: [], settings: {} };
 
 async function loadAll() {
   const names = Object.keys(STORES).filter(n => !NOT_IN_MEMORY.includes(n));
