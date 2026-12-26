@@ -557,7 +557,7 @@ PAGES.sales = q => {
 /* ================= SALE ITEMS (product wise) ================= */
 PAGES.saleitems = q => {
   const from = q.get('from') || '', to = q.get('to') || '', s = q.get('s') || '';
-  setTop('Sale Items');
+  setTop('Sale Items', `<button class="btn" onclick="go('topsell')">🏆 <span class="lbl">Best Selling Medicine</span></button>`);
   const rows = DB.D.saleItems.filter(x => (!from || (x.date || '') >= from) && (!to || (x.date || '') <= to) && DB.matchWords(x.item + ' ' + x.batch + ' ' + x.invoiceNo + ' ' + x.patient, s))
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id || 0) - (a.id || 0));
   const sum = k => rows.reduce((a, x) => a + N(x[k]), 0);

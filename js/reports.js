@@ -127,7 +127,7 @@
     const labels = { '7': 'Last 7 days', month: 'This month', last: 'Last month', all: 'All time' };
     const rows = topSellers(period), show = rows.slice(0, 50);
     const maxQ = Math.max(1, ...show.map(r => r.qty));
-    setTop('Best sellers', '');
+    setTop('Best Selling Medicine', `<button class="btn" onclick="go('saleitems')">← <span class="lbl">Sale Items</span></button>`);
     $('page').innerHTML = `
       <div class="row-flex" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
         ${Object.keys(labels).map(k => `<a href="#/topsell?p=${k}" class="btn ${k === period ? 'pri' : ''}">${labels[k]}</a>`).join('')}
